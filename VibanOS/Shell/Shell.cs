@@ -237,10 +237,10 @@ namespace VibanOS.Cli
 
             string common = CommonPrefix(matches);
             if (common.Length <= prefix.Length) return input;
-            string partial = directoryPart + common;
+            string completedPrefix = directoryPart + common;
             // Bei mehreren Treffern bleibt das Anführungszeichen beim Weitertippen offen.
-            if (partial.IndexOf(' ') >= 0 || (typingWord && input[wordStart] == '"')) partial = "\"" + partial;
-            return beforeWord + partial;
+            if (completedPrefix.IndexOf(' ') >= 0 || (typingWord && input[wordStart] == '"')) completedPrefix = "\"" + completedPrefix;
+            return beforeWord + completedPrefix;
         }
 
         private void FindPathMatches(string directoryPart, string prefix, List<string> matches)
