@@ -219,6 +219,8 @@ namespace VibanOS.Preview
             Check(Last().Text.Contains("xyz"), "Pfeil ab lässt die getippte Eingabe stehen");
             Type("clear\n");
 
+            CheckTabCompletion(home, output);
+
             // Dateisystem (VIB-2)
             Type("mkdir notizen\ncd notizen\nwrite plan.txt Erster Eintrag\ncat plan.txt\n");
             Check(Last().Text == "Erster Eintrag", "write und cat arbeiten zusammen");
@@ -613,6 +615,15 @@ namespace VibanOS.Preview
             Check(OS.Users.Current.Name == "anna", "Tab wechselt den Nutzer, anna meldet sich an");
             Type("shutdown\n");
             Check(Last().Style == LineStyle.Error && !Platform.Hardware.ShutdownCalled, "Normale Nutzer dürfen nicht herunterfahren");
+            int linesBeforeTab = OS.Shell.Lines.Count;
+            Type("cd /sy\t\t");
+            bool noSuggestion = OS.Shell.Lines.Count == linesBeforeTab;
+            Press(Key.Enter);
+            Check(noSuggestion && OS.Shell.History[OS.Shell.History.Count - 1] == "cd /sy",
+                "Tab ergänzt den geschützten Systemordner für normale Nutzer nicht");
+            Type("cat /SYSTEM./us\t\t\n");
+            Check(OS.Shell.History[OS.Shell.History.Count - 1] == "cat /SYSTEM./us" && Last().Text.StartsWith("Zugriff verweigert"),
+                "Tab schlägt keine Namen aus einem geschützten Verzeichnis vor");
             Type("useradd eve\n");
             Check(Last().Text.StartsWith("Keine Berechtigung") && !OS.Shell.Asking && OS.Users.Find("eve") == null, "Normale Nutzer legen keine Nutzer an");
             Type("format\n");
@@ -2265,6 +2276,54 @@ namespace VibanOS.Preview
 
         // Lässt einen Befehl, der in Schritten arbeitet (rm -r, cp -r), weiterlaufen, bis er fertig ist oder nachfragt.
         private static void Finish() { Until(() => !OS.Shell.Busy || OS.Shell.Asking); }
+
+        private static void CheckTabCompletion(string home, string output)
+        {
+            Type("ca\t\n");
+            Check(OS.Shell.History[OS.Shell.History.Count - 1] == "cat ", "Tab ergänzt ca zu cat mit Leerzeichen");
+
+            Type("gr\t\t\n");
+            Check(OS.Shell.History[OS.Shell.History.Count - 1] == "group" && Shown("groupadd") && Shown("groupdel") && Shown("groups"),
+                "Zwei Tabs ergänzen zuerst den gemeinsamen Befehlsanfang und zeigen dann die Treffernamen");
+
+            string folder = Path.Combine(home, "Neuer Ordner");
+            Directory.CreateDirectory(folder);
+            File.WriteAllText(Path.Combine(folder, "Bericht A.txt"), "Erster Bericht");
+            File.WriteAllText(Path.Combine(folder, "Bericht B.txt"), "Zweiter Bericht");
+            Type("cd Neu\t\n");
+            Check(OS.Shell.History[OS.Shell.History.Count - 1] == "cd \"Neuer Ordner\""
+                && Vfs.NameOf(OS.Shell.CurrentDirectory) == "Neuer Ordner", "Tab ergänzt und zitiert einen Ordner mit Leerzeichen");
+            Type("cd ..\nclear\n");
+
+            int lines = OS.Shell.Lines.Count;
+            Type("cat \"Neuer Ordner/Be\t");
+            Check(OS.Shell.Lines.Count == lines, "Der erste Tab ergänzt nur den gemeinsamen Anfang");
+            string later = Path.Combine(folder, "Bericht C.txt");
+            File.WriteAllText(later, "Später angelegt");
+            Press(Key.Tab);
+            Check(OS.Shell.Lines.Count == lines + 2 && Shown("Bericht A.txt") && Shown("Bericht B.txt") && !Shown("Bericht C.txt"),
+                "Zwei Tabs zeigen die Treffer vom ersten Tab ohne erneutes Lesen des Ordners");
+            Shot(output, "tab-vervollstaendigung");
+            Type("A.txt\"\n");
+            Check(Last().Text == "Erster Bericht", "Der gemeinsame Anfang bleibt als Teil eines zitierten Pfads editierbar");
+
+            Type("cat \"Neuer Ordner\\bericht b\t\n");
+            Check(OS.Shell.History[OS.Shell.History.Count - 1] == "cat \"Neuer Ordner\\Bericht B.txt\""
+                && Last().Text == "Zweiter Bericht", "Tab ergänzt Dateinamen auch mit Rückwärtstrenner und kleiner Schreibweise");
+            Type("cat unauffindbar/fo\t\n");
+            Check(OS.Shell.History[OS.Shell.History.Count - 1] == "cat unauffindbar/fo", "Ein fehlender Ordner lässt die Eingabe unverändert");
+
+            string reply = null;
+            OS.Shell.Ask("Passwort: ", true, answer => reply = answer);
+            lines = OS.Shell.Lines.Count;
+            Type("ca\t\t");
+            Check(OS.Shell.Lines.Count == lines && OS.Shell.Masked, "Tab gibt während einer Passwortabfrage keine Vorschläge aus");
+            Press(Key.Enter);
+            Check(reply == "ca", "Tab verändert die Passworteingabe nicht");
+
+            Directory.Delete(folder, true);
+            Type("clear\n");
+        }
 
         private static void Check(bool ok, string what)
         {
