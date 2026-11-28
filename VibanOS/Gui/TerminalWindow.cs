@@ -11,6 +11,7 @@ namespace VibanOS.Gui
     {
         private string input = "";
         private int historyIndex = -1;
+        private List<string> tabMatches;
 
         // So viele Zeilen ist der Text nach oben geblättert. 0 zeigt das Ende mit der Eingabezeile.
         private int scroll;
@@ -34,6 +35,7 @@ namespace VibanOS.Gui
         public override void OnKey(Key key, char c)
         {
             Shell shell = OS.Shell;
+            if (key != Key.Tab || shell.Asking || shell.Busy) tabMatches = null;
             if (key == Key.PageUp || key == Key.PageDown)
             {
                 // Eine Seite weiter, eine Zeile bleibt als Anschluss stehen. Das obere Ende begrenzt DrawContent.
@@ -52,7 +54,21 @@ namespace VibanOS.Gui
                 return;
             }
 
-            if (key == Key.Enter)
+            if (key == Key.Tab)
+            {
+                if (shell.Asking) return;
+                // Beim zweiten Tab dieselben Treffer anzeigen, ohne den Ordner erneut zu lesen.
+                if (tabMatches == null)
+                {
+                    tabMatches = new List<string>();
+                    input = shell.Complete(input, tabMatches);
+                }
+                else
+                {
+                    foreach (string match in tabMatches) shell.WriteLine(match);
+                }
+            }
+            else if (key == Key.Enter)
             {
                 string line = input;
                 input = "";
