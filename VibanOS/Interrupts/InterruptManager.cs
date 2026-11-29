@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using VibanOS.Platform;
 
 namespace VibanOS.Interrupts
 {
@@ -13,13 +14,15 @@ namespace VibanOS.Interrupts
         public string Name = "";
         public long Count;
         public InterruptHandler Handler;
+
+        /// <summary>Woher der Zähler kommt, für den Befehl interrupts.</summary>
+        public string Source = "";
     }
 
     /// <summary>
-    /// Verzeichnis der Interrupts mit Zähler (VIB-14).
-    /// ponytail: Timer und Tastatur werden bisher aus der Kernel-Schleife gemeldet (OS.Tick, Kernel.Frame),
-    /// nicht von der Hardware. Für echte Zeitscheiben in Kernel.BeforeRun einen Timer von COSMOS anmelden,
-    /// der Raise(Timer) aufruft.
+    /// Verzeichnis der Interrupts mit Zähler (VIB-14). Den Timer zählt der echte Timer-Interrupt (IRQ0, PIT): COSMOS
+    /// ruft OnTimer alle TimerPeriodMs im Interrupt auf. Die Tastatur bedient COSMOS selbst, gezählt wird hier jede
+    /// Taste, die die Kernel-Schleife abholt.
     /// </summary>
     public class InterruptManager
     {
@@ -27,14 +30,40 @@ namespace VibanOS.Interrupts
         public const int Keyboard = 1;  // IRQ1
         public const int Serial = 4;    // IRQ4 (COM1)
 
+        /// <summary>Abstand der Timer-Interrupts. Der PIT von COSMOS tickt mit 100 Hz.</summary>
+        public const int TimerPeriodMs = 10;
+
         public readonly List<InterruptEntry> Entries = new List<InterruptEntry>();
+
+        private readonly InterruptEntry timer;
+        private bool timerRunning;
 
         public InterruptManager()
         {
             Register(Timer, "Timer", null);
             Register(Keyboard, "Tastatur", null);
             Register(Serial, "COM1", null);
+            timer = Find(Timer);
+            timer.Source = "kein Timer-Interrupt, gezählt je Durchlauf der Kernel-Schleife";
+            Find(Keyboard).Source = "COSMOS, gezählt je abgeholter Taste";
+            Find(Serial).Source = "nicht angeschlossen, COM1 wird abgefragt";
         }
+
+        /// <summary>true: Der Timer-Interrupt läuft, TimerTicks zählt echte Zeit.</summary>
+        public bool TimerRunning { get { return timerRunning; } }
+
+        /// <summary>Timer-Interrupts seit dem Start, je TimerPeriodMs.</summary>
+        public long TimerTicks { get { return timer.Count; } }
+
+        /// <summary>Meldet den Timer-Interrupt bei COSMOS an. Ohne ihn zählt OS.Tick den Timer wie bisher je Durchlauf.</summary>
+        public void StartTimer()
+        {
+            timerRunning = Hardware.StartTimer(OnTimer, TimerPeriodMs);
+            if (timerRunning) timer.Source = "Timer-Interrupt, alle " + TimerPeriodMs + " ms";
+        }
+
+        // Läuft im Interrupt: nur zählen. Keine Ausgabe, kein new, keine Liste anfassen, sonst stürzt COSMOS ab.
+        private void OnTimer() { timer.Count++; }
 
         private InterruptEntry Find(int number)
         {

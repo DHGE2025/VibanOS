@@ -71,6 +71,10 @@ namespace VibanOS.Cli
             shell.Register(new SendCommand());
             shell.Register(new SyscallsCommand());
             shell.Register(new InterruptsCommand());
+            shell.Register(new UptimeCommand());
+            shell.Register(new SleepCommand());
+            shell.Register(new SignalCommand());
+            shell.Register(new SliceCommand());
         }
     }
 }

@@ -13,6 +13,7 @@ using Cosmos.Kernel.System.Graphics;
 using Cosmos.Kernel.System.Input;
 using Cosmos.Kernel.System.Input.Layouts;
 using Cosmos.Kernel.System.Storage;
+using Cosmos.Kernel.System.Timers;
 using VibanOS.Core;
 using VibanOS.Graphics;
 using VibanOS.Processes;
@@ -326,6 +327,18 @@ namespace VibanOS.Platform
             return info;
         }
 #pragma warning restore COSMOS0001
+
+        // ---- Interrupts (VIB-14) ----
+
+        /// <summary>
+        /// Lässt den Timer-Interrupt (IRQ0, PIT mit 100 Hz) alle ms Millisekunden tick aufrufen. tick läuft im Interrupt
+        /// und darf nur zählen. false: COSMOS hat keinen Timer (CosmosEnableTimer aus).
+        /// </summary>
+        public static bool StartTimer(Action tick, int ms)
+        {
+            if (!TimerManager.IsEnabled || !TimerManager.IsInitialized) return false;
+            return TimerManager.ScheduleRecurring(tick, TimeSpan.FromMilliseconds(ms)) != null;
+        }
 
         // ---- I/O-Ports (VIB-9) ----
 
