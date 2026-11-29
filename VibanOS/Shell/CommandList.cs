@@ -40,6 +40,12 @@ namespace VibanOS.Cli
             shell.Register(new UnblockCommand());
             shell.Register(new ContextCommand());
 
+            // Synchronisation und Deadlocks (VIB-8)
+            shell.Register(new LocksCommand());
+            shell.Register(new DeadlockCommand());
+            shell.Register(new BankerCommand());
+            shell.Register(new ProdconsCommand());
+
             // Speicher (VIB-5)
             shell.Register(new MemCommand());
             shell.Register(new FramesCommand());

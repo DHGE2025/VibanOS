@@ -1786,6 +1786,7 @@ namespace VibanOS.Preview
             DesignSheet(output);
             Pieces();
             Contexts();
+            Deadlocks();
 
             Directory.SetCurrentDirectory(output);
             // Aufräumen kippt den bestandenen Test nicht: Unter Windows lässt sich ein Ordner nicht löschen, solange ein
@@ -2235,6 +2236,139 @@ namespace VibanOS.Preview
             OS.Processes.Kill(app.Id);
             OS.Tick();
             foreach (Process p in OS.Processes.All) p.Stopped = false;
+        }
+
+        // Synchronisation und Deadlocks (VIB-8): Freigabe beim Beenden, Erkennung, Banker, Erzeuger/Verbraucher.
+        private static void Deadlocks()
+        {
+            // Endet der Besitzer, geht die Sperre sofort an den Nächsten, ohne dass jemand erneut Lock aufruft.
+            Mutex door = new Mutex("tor");
+            Script owner = Spawn(p => { door.Lock(p.Id); while (true) p.Pause(); });
+            Until(() => owner.Steps == 1);
+            Script next = Spawn(p => { while (!door.Lock(p.Id)) p.Pause(); p.Output = "drin"; while (true) p.Pause(); });
+            Until(() => next.Steps == 1);
+            Semaphore gate = new Semaphore("schranke", 0);
+            Script queued = Spawn(p => { while (!gate.Wait(p.Id)) p.Pause(); });
+            Until(() => queued.Steps == 1);
+            OS.Processes.Kill(owner.Id);
+            Check(door.Owner == next.Id && next.State == ProcessState.Ready, "Endet der Besitzer einer Sperre, bekommt sie der nächste Wartende");
+            Until(() => next.Output == "drin");
+            OS.Processes.Kill(queued.Id);
+            Check(gate.Waiting.Count == 0, "Ein beendeter Prozess steht in keiner Warteschlange mehr");
+            Script leaver = Spawn(p => { door.Lock(p.Id); });
+            OS.Processes.Kill(next.Id);
+            Until(() => leaver.State == ProcessState.Terminated);
+            Check(door.Owner == Mutex.Nobody, "Wer mit einer Sperre endet, gibt sie frei");
+
+            OS.Shell.Execute("deadlock check");
+            Check(Last().Text.StartsWith("Kein Deadlock"), "deadlock check meldet, wenn es keinen gibt");
+            OS.Shell.Execute("deadlock");
+            Check(Last().Style == LineStyle.Error && Last().Text == "Aufruf: deadlock demo|check", "deadlock ohne Wahl nennt den Aufruf");
+
+            // Ohne Schutz: Jeder hält eins und wartet auf das andere. Dazu einer, der auf den Drucker wartet, aber nicht im
+            // Zyklus steckt: Er steht in der Liste vorn, die Erkennung muss ihn trotzdem weglassen.
+            Script bystander = Spawn(p => { while (true) p.Pause(); });
+            OS.Locks.Claim(bystander.Id, "drucker", 1);
+            OS.Shell.Execute("deadlock demo");
+            Process a = OS.Processes.All[OS.Processes.All.Count - 2], b = OS.Processes.All[OS.Processes.All.Count - 1];
+            Until(() => a.State == ProcessState.Blocked && b.State == ProcessState.Blocked);
+            Check(!OS.Locks.Request(bystander.Id, "drucker", 1), "Ein belegtes Betriebsmittel lässt den Nächsten warten");
+            for (int i = 0; i < 100; i++) OS.Tick();
+            Check(a.Output == "hält drucker, will datei" && b.Output == "hält datei, will drucker", "Ohne Schutz geraten die beiden in einen Deadlock");
+            List<WaitEdge> cycle = OS.Locks.FindDeadlock();
+            Check(cycle.Count == 2 && cycle[0].Holder == cycle[1].Pid && cycle[1].Holder == cycle[0].Pid
+                && (cycle[0].Pid == a.Id ? cycle[0].On == "datei" : cycle[0].On == "drucker"), "Die Erkennung findet den Zyklus im Wartet-auf-Graphen");
+            List<ShellLine> lines = OS.Shell.Lines;
+            OS.Shell.Execute("deadlock check");
+            Check(lines[lines.Count - 4].Text == "Deadlock zwischen 2 Prozessen:" && lines[lines.Count - 4].Style == LineStyle.Error
+                && Shown("Prozess " + a.Id + " (deadlock1) wartet auf datei, gehalten von Prozess " + b.Id + " (deadlock2)")
+                && Shown("Prozess " + b.Id + " (deadlock2) wartet auf drucker, gehalten von Prozess " + a.Id + " (deadlock1)"),
+                "deadlock check zeigt, wer worauf wartet und wer es hält");
+            OS.Shell.Execute("locks");
+            Check(Shown("drucker   Betriebsmittel  " + Text.Pad("0 von 1 frei, hält " + a.Id, 27) + bystander.Id + ", " + b.Id)
+                && Shown("datei     Betriebsmittel  " + Text.Pad("0 von 1 frei, hält " + b.Id, 27) + a.Id), "locks zeigt Besitzer und Wartende der Betriebsmittel");
+            OS.Processes.Kill(bystander.Id);
+            OS.Processes.Kill(a.Id);
+            Until(() => b.State == ProcessState.Terminated);
+            Check(b.Output == "fertig" && OS.Locks.FindDeadlock().Count == 0 && OS.Locks.Find("drucker").Available == 1
+                && OS.Locks.Find("datei").Available == 1, "kill löst den Deadlock: Der andere bekommt, was er braucht, und wird fertig");
+
+            // Auch Sperren können sich gegenseitig blockieren.
+            Mutex left = new Mutex("links"), right = new Mutex("rechts");
+            Script l = Spawn(p => { left.Lock(p.Id); p.Pause(); p.Pause(); while (!right.Lock(p.Id)) p.Pause(); });
+            Script r = Spawn(p => { right.Lock(p.Id); p.Pause(); p.Pause(); while (!left.Lock(p.Id)) p.Pause(); });
+            Until(() => l.State == ProcessState.Blocked && r.State == ProcessState.Blocked);
+            cycle = OS.Locks.FindDeadlock();
+            Check(cycle.Count == 2 && (cycle[0].On == "links" || cycle[0].On == "rechts"), "Die Erkennung findet auch einen Deadlock über Sperren");
+            OS.Processes.Kill(l.Id);
+            OS.Processes.Kill(r.Id);
+
+            // Mit Banker bekommt der zweite sein erstes Betriebsmittel erst, wenn der erste fertig ist.
+            OS.Shell.Execute("banker on");
+            Check(OS.Locks.Banker && Last().Text.StartsWith("Banker-Algorithmus an"), "banker on schaltet die Vermeidung ein");
+            OS.Shell.Execute("deadlock demo");
+            a = OS.Processes.All[OS.Processes.All.Count - 2];
+            b = OS.Processes.All[OS.Processes.All.Count - 1];
+            bool deadlock = false, heldBack = false;
+            for (int i = 0; i < 10000 && !(a.State == ProcessState.Terminated && b.State == ProcessState.Terminated); i++)
+            {
+                OS.Tick();
+                deadlock |= OS.Locks.FindDeadlock().Count > 0;
+                heldBack |= b.State == ProcessState.Blocked && OS.Locks.Find("datei").Available == 1;
+            }
+            Check(a.Output == "fertig" && b.Output == "fertig" && !deadlock && heldBack,
+                "Mit Banker tritt der Deadlock nicht auf: Der zweite wartet, obwohl sein Betriebsmittel frei ist");
+
+            // Banker gibt nur, was angemeldet ist, und nur, wenn danach jeder fertig werden kann.
+            Script greedy = Spawn(p => { OS.Locks.Request(p.Id, "drucker", 1); });
+            Until(() => greedy.State == ProcessState.Terminated);
+            Check(greedy.Output == "Abbruch: drucker: mehr als angemeldet (0).", "Mit Banker bekommt niemand mehr als angemeldet");
+            Script x = Spawn(p => { while (true) p.Pause(); }), y = Spawn(p => { while (true) p.Pause(); });
+            OS.Locks.Claim(x.Id, "drucker", 1);
+            OS.Locks.Claim(x.Id, "datei", 1);
+            OS.Locks.Claim(y.Id, "datei", 1);
+            OS.Locks.Claim(y.Id, "drucker", 1);
+            Check(OS.Locks.Request(x.Id, "drucker", 1) && !OS.Locks.Request(y.Id, "datei", 1) && y.State == ProcessState.Blocked,
+                "Banker verweigert, was den Zustand unsicher machte");
+            OS.Shell.Execute("banker off");
+            Check(!OS.Locks.Banker && y.State == ProcessState.Ready && OS.Locks.Request(y.Id, "datei", 1), "banker off weckt, wer nur wegen Banker wartete");
+            Check(!OS.Locks.Request(y.Id, "drucker", 1) && y.State == ProcessState.Blocked, "Ohne Banker wartet, wer ein belegtes Betriebsmittel will");
+            OS.Locks.Release(x.Id, "drucker", 1);
+            Check(y.State == ProcessState.Ready && OS.Locks.Request(y.Id, "drucker", 1), "Wer ein Betriebsmittel zurückgibt, weckt die Wartenden");
+            OS.Shell.Execute("banker vielleicht");
+            Check(Last().Style == LineStyle.Error && Last().Text == "Aufruf: banker on|off", "banker nennt den Aufruf");
+            OS.Shell.Execute("banker");
+            Check(Last().Text == "Banker-Algorithmus aus.", "banker ohne Wahl zeigt den Stand");
+            OS.Processes.Kill(x.Id);
+            OS.Processes.Kill(y.Id);
+            Check(OS.Locks.Find("drucker").Shares.Count == 0 && OS.Locks.Find("datei").Available == 1, "Beendete Prozesse geben Betriebsmittel und Anmeldung frei");
+
+            // Erzeuger/Verbraucher: Jeder Wert kommt genau einmal an, obwohl die Erzeuger mitten im Schreiben die CPU abgeben.
+            OS.Shell.Execute("prodcons");
+            ProdCons run = ProdCons.Last;
+            OS.Shell.Execute("prodcons");
+            Check(Last().Style == LineStyle.Error && Last().Text.StartsWith("prodcons läuft noch"), "prodcons startet nicht zweimal zugleich");
+            bool full = false, raced = false;
+            for (int i = 0; i < 10000 && run.Running; i++)
+            {
+                OS.Tick();
+                full |= run.Workers[0].State == ProcessState.Blocked && run.Empty.Count == 0;
+                raced |= run.Guard.Waiting.Count > 0;
+            }
+            ConsumerProcess consumer = (ConsumerProcess)run.Workers[2];
+            Check(consumer.Received == ProdCons.Total && consumer.Missing == 0 && consumer.Doubled == 0
+                && consumer.Output == "alle 100 Werte genau einmal empfangen", "Erzeuger/Verbraucher läuft ohne Datenverlust");
+            Check(full && raced, "Dabei warten die Erzeuger auf freie Plätze und aufeinander");
+            OS.Shell.Execute("locks");
+            Check(Shown("puffer    Mutex           frei                       -") && Shown("frei      Semaphore       Zähler 4                   -")
+                && Shown("belegt    Semaphore       Zähler 0                   -"), "locks zeigt Mutex und Semaphoren");
+            OS.Shell.Execute("prodcons");
+            ProdCons again = ProdCons.Last;
+            Until(() => !again.Running);
+            Check(again != run && ((ConsumerProcess)again.Workers[2]).Missing == 0 && OS.Locks.Semaphores.Count == 4,
+                "prodcons lässt sich wiederholen und legt dabei keine neuen Semaphoren an");
+            foreach (Process p in again.Workers) OS.Processes.Kill(p.Id);
+            OS.Tick();
         }
 
         // Ein Prozess, dessen Programm die Prüfung mitbringt.
