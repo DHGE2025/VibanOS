@@ -1786,6 +1786,7 @@ namespace VibanOS.Preview
             DesignSheet(output);
             Pieces();
             Contexts();
+            IpcChecks(output);
 
             Directory.SetCurrentDirectory(output);
             // Aufräumen kippt den bestandenen Test nicht: Unter Windows lässt sich ein Ordner nicht löschen, solange ein
@@ -2265,6 +2266,92 @@ namespace VibanOS.Preview
 
         // Lässt einen Befehl, der in Schritten arbeitet (rm -r, cp -r), weiterlaufen, bis er fertig ist oder nachfragt.
         private static void Finish() { Until(() => !OS.Shell.Busy || OS.Shell.Asking); }
+
+        private static void IpcChecks(string output)
+        {
+            int firstTestProcess = OS.Processes.All.Count;
+
+            Ipc.Message received = null;
+            Script receiver = Spawn(p => { received = p.Mailbox.Receive(); });
+            Until(() => receiver.State == ProcessState.Blocked);
+            Check(received == null && receiver.Mailbox.TryReceive() == null, "Receive blockiert leer, TryReceive kehrt sofort zurück");
+            Check(Ipc.Mailbox.Send(0, receiver.Id, "Hallo") && receiver.State == ProcessState.Ready && received == null,
+                "Asynchrones Send reiht sofort ein und weckt den wartenden Empfänger");
+            Until(() => receiver.State == ProcessState.Terminated);
+            Check(received.From == 0 && received.To == receiver.Id && received.Text == "Hallo" && received.Time != default,
+                "Receive holt Inhalt, Absender, Empfänger und Zeitstempel ab");
+
+            receiver = Spawn(p => { });
+            OS.Processes.Block(receiver);
+            for (int i = 0; i < Ipc.Mailbox.Capacity; i++) Ipc.Mailbox.Send(0, receiver.Id, "Alt " + i);
+            Check(!Ipc.Mailbox.Send(0, receiver.Id, "Zuviel") && receiver.Mailbox.Messages.Count == Ipc.Mailbox.Capacity,
+                "Asynchrones Send meldet eine volle Mailbox und überschreibt keine Nachricht");
+            Script sender = Spawn(p => { p.Output = Ipc.Mailbox.SendSync(receiver.Id, "Synchron") ? "abgeholt" : "fehlgeschlagen"; });
+            Until(() => sender.State == ProcessState.Blocked);
+            Check(sender.Output == "" && receiver.Mailbox.Messages.Count == Ipc.Mailbox.Capacity,
+                "SendSync blockiert, bevor es in eine volle Mailbox einreiht");
+            Check(receiver.Mailbox.TryReceive().Text == "Alt 0", "Die älteste Nachricht kommt zuerst");
+            Until(() => sender.State == ProcessState.Blocked);
+            Check(sender.Output == "" && receiver.Mailbox.Messages.Count == Ipc.Mailbox.Capacity
+                && receiver.Mailbox.Messages[Ipc.Mailbox.Capacity - 1].Text == "Synchron", "Freier Platz genügt noch nicht: Der Sender wartet auf Abholung");
+            OS.Processes.Unblock(sender);
+            Until(() => sender.State == ProcessState.Blocked);
+            Check(sender.Output == "" && receiver.Mailbox.Messages.Count == Ipc.Mailbox.Capacity,
+                "Manuelles Unblock bestätigt keine Nachricht und legt keine zweite Kopie an");
+            bool fifo = true;
+            for (int i = 1; i < Ipc.Mailbox.Capacity; i++) fifo &= receiver.Mailbox.TryReceive().Text == "Alt " + i;
+            Check(fifo && sender.State == ProcessState.Blocked, "Andere Nachrichten wecken den synchronen Sender nicht");
+            Check(receiver.Mailbox.TryReceive().Text == "Synchron" && sender.State == ProcessState.Ready,
+                "Erst das Abholen genau dieser Nachricht weckt den Sender");
+            Until(() => sender.State == ProcessState.Terminated);
+            Check(sender.Output == "abgeholt" && receiver.Mailbox.TryReceive() == null, "SendSync bestätigt genau eine Zustellung");
+
+            Script queued = Spawn(p => { p.Output = Ipc.Mailbox.SendSync(receiver.Id, "Wartet") ? "abgeholt" : "fehlgeschlagen"; });
+            Until(() => queued.State == ProcessState.Blocked);
+            for (int i = 1; i < Ipc.Mailbox.Capacity; i++) Ipc.Mailbox.Send(0, receiver.Id, "Alt " + i);
+            Script waiting = Spawn(p => { p.Output = Ipc.Mailbox.SendSync(receiver.Id, "Wartet auf Platz") ? "abgeholt" : "fehlgeschlagen"; });
+            Until(() => waiting.State == ProcessState.Blocked);
+            OS.Processes.Kill(receiver.Id);
+            Until(() => queued.State == ProcessState.Terminated && waiting.State == ProcessState.Terminated);
+            Check(queued.Output == "fehlgeschlagen" && waiting.Output == "fehlgeschlagen",
+                "Endet der Empfänger, erhalten Sender in beiden Wartephasen einen Fehler");
+
+            desktop.Open(Icons.Terminal);
+            Press(Key.Enter); // Leert die Eingabe aus der Messung des Neuzeichnens.
+            OS.Shell.Clear();
+            int asyncStart = OS.Processes.All.Count;
+            Type("ipcdemo async\n");
+            Check(OS.Processes.All.Count == asyncStart + 3, "ipcdemo startet alle drei Prozesse");
+            Process logger = OS.Processes.All[asyncStart];
+            Until(() => Shown("Ping: Antwort: Pong") && Shown("Ping hat gesendet.") && Shown("Pong hat empfangen."));
+            Check(Shown("Läuft nach dem Einreihen sofort weiter.") && logger.Name == "logger",
+                "Async-Demo zeigt Weiterlaufen und der Logger sammelt Nachrichten beider Prozesse");
+            Type("msg send " + logger.Id + " Protokoll\nmailbox " + logger.Id + "\n");
+            Check(Shown("Mailbox " + logger.Id + ": 1/8") && Last().Text.EndsWith("Shell: Protokoll"),
+                "msg send reiht ein, mailbox zeigt Inhalt an, ohne ihn abzuholen");
+
+            logger.OnSignal(Signal.Stop);
+            Type("msg sendsync " + logger.Id + " Zweite Nachricht\n");
+            Process shellSender = OS.Processes.All[OS.Processes.All.Count - 1];
+            Until(() => shellSender.State == ProcessState.Blocked);
+            Type("echo Terminal bleibt frei\n");
+            Check(Last().Text == "Terminal bleibt frei" && shellSender.State == ProcessState.Blocked,
+                "msg sendsync blockiert den Sendeprozess und lässt die Shell frei");
+            logger.OnSignal(Signal.Cont);
+            Until(() => shellSender.State == ProcessState.Terminated);
+            Check(shellSender.Output == "Nachricht abgeholt." && Shown("Zweite Nachricht"), "Der Logger bestätigt die synchrone Nachricht durch Abholen");
+
+            OS.Shell.Clear();
+            Type("ipcdemo sync\n");
+            Until(() => Shown("Ping: Antwort: Pong") && Shown("Ping hat gesendet.") && Shown("Pong hat empfangen."));
+            Check(Shown("Asynchron abgewiesen, Mailbox voll.") && Shown("Vor dem Abholen ist Ping blockiert.")
+                && Shown("Nach Abholung läuft der Sender weiter."), "Sync-Demo zeigt beide Reaktionen auf eine volle Mailbox");
+            desktop.Resize(screen.Width, screen.Height);
+            Shot(output, "ipc-sync");
+
+            for (int i = OS.Processes.All.Count - 1; i >= firstTestProcess; i--) OS.Processes.Kill(OS.Processes.All[i].Id);
+            OS.Tick();
+        }
 
         private static void Check(bool ok, string what)
         {

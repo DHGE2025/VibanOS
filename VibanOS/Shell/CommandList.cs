@@ -40,6 +40,11 @@ namespace VibanOS.Cli
             shell.Register(new UnblockCommand());
             shell.Register(new ContextCommand());
 
+            // Nachrichten (VIB-13)
+            shell.Register(new MsgCommand());
+            shell.Register(new MailboxCommand());
+            shell.Register(new IpcDemoCommand());
+
             // Speicher (VIB-5)
             shell.Register(new MemCommand());
             shell.Register(new FramesCommand());
