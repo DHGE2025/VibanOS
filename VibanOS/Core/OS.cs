@@ -39,6 +39,7 @@ namespace VibanOS.Core
             Processes = new ProcessManager();
             Users = new UserManager();
             Users.Load();
+            FileModes.Load();
             SyscallTable.RegisterDefaults();
             Shell = new Shell();
             CommandList.RegisterAll(Shell);

@@ -29,6 +29,8 @@ namespace VibanOS.Cli
             shell.Register(new RmCommand());
             shell.Register(new CpCommand());
             shell.Register(new MvCommand());
+            shell.Register(new ChmodCommand());
+            shell.Register(new ChownCommand());
             shell.Register(new DfCommand());
             shell.Register(new FormatCommand());
 

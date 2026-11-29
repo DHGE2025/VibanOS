@@ -638,6 +638,8 @@ namespace VibanOS.Preview
             Check(Last().Text.StartsWith("Zugriff verweigert") && File.Exists(userFile), "Normale Nutzer löschen nichts im Systemordner");
             Type("touch system\ncp system /\n");
             Check(Last().Text == "Zugriff verweigert: " + Vfs.SystemDirectory, "Auch mit der Wurzel als Ziel landet nichts unter dem Namen des Systemordners");
+            Type("touch /neu.txt\n");
+            Check(Last().Text == "Zugriff verweigert: " + Vfs.Root + "neu.txt", "Normale Nutzer legen nichts in der Wurzel an (VIB-18)");
             Type("rm system\n");
             Type("logout\n\tgeheim\n");
             Check(OS.Users.Current.Name == "root", "root meldet sich wieder an");
@@ -1786,6 +1788,7 @@ namespace VibanOS.Preview
             DesignSheet(output);
             Pieces();
             Contexts();
+            Permissions();
 
             Directory.SetCurrentDirectory(output);
             // Aufräumen kippt den bestandenen Test nicht: Unter Windows lässt sich ein Ordner nicht löschen, solange ein
@@ -2235,6 +2238,142 @@ namespace VibanOS.Preview
             OS.Processes.Kill(app.Id);
             OS.Tick();
             foreach (Process p in OS.Processes.All) p.Stopped = false;
+        }
+
+        // Zugriffsbeschränkung (VIB-18): Besitzer, Gruppe und Rechte aus system/permissions.txt, chmod, chown, ls -l.
+        private static void Permissions()
+        {
+            // lena legt an, mia ist die andere. Beide in users, lena auch in admin.
+            OS.Users.Add("lena", "lenapw", UserManager.UserGroup);
+            OS.Users.Add("mia", "miapw", UserManager.UserGroup);
+            OS.Users.AddToGroup(OS.Users.Find("lena"), UserManager.AdminGroup);
+            string lena = Vfs.Root + "home/lena", file = lena + "/geheim.txt";
+            As(UserManager.Root, "geheim");
+            OS.Shell.Execute("ls -l /home");
+            Check(Shown("drwx------ lena     users    lena/") && Shown("drwx------ mia      users    mia/") && Shown("drwx------ root     admin    root/"),
+                "Home-Ordner gehören ihrem Nutzer und sind nur für ihn (700)");
+
+            As("lena", "lenapw");
+            OS.Shell.Execute("write geheim.txt nur für mich");
+            OS.Shell.Execute("mkdir projekt");
+            OS.Shell.Execute("ls -l");
+            Check(Shown("-rw-r--r-- lena     users    geheim.txt") && Shown("drwxr-xr-x lena     users    projekt/"),
+                "Neues gehört dem, der es anlegt, Dateien mit 644 und Ordner mit 755");
+            As("mia", "miapw");
+            OS.Shell.Execute("cat " + file);
+            Check(Last().Text == "Zugriff verweigert: " + file, "Eine Datei in einem fremden Home-Ordner kann niemand lesen");
+            OS.Shell.Execute("ls " + lena);
+            Check(Last().Text == "Zugriff verweigert: " + lena, "Einen fremden Home-Ordner kann niemand auflisten");
+
+            As("lena", "lenapw");
+            OS.Shell.Execute("chmod 755 /home/lena");
+            OS.Shell.Execute("chmod 600 geheim.txt");
+            Check(Last().Text == "-rw------- lena users " + file, "chmod setzt die Rechte und zeigt sie");
+            As("mia", "miapw");
+            OS.Shell.Execute("ls " + lena);
+            bool listed = Last().Style != LineStyle.Error;
+            OS.Shell.Execute("cat " + file);
+            Check(listed && Last().Text == "Zugriff verweigert: " + file, "Mit 755 am Ordner sieht man hinein, eine Datei mit 600 bleibt zu");
+            As("lena", "lenapw");
+            OS.Shell.Execute("chmod 644 geheim.txt");
+            As("mia", "miapw");
+            OS.Shell.Execute("cat " + file);
+            bool read = Last().Text == "nur für mich";
+            OS.Shell.Execute("write " + file + " überschrieben");
+            bool written = Last().Style != LineStyle.Error;
+            OS.Shell.Execute("rm " + file);
+            Check(read && !written && File.ReadAllText(file) == "nur für mich" && Last().Text.StartsWith("Zugriff verweigert") && File.Exists(file),
+                "Nach chmod 644 kann ein anderer die Datei lesen, aber nicht ändern oder löschen");
+            OS.Shell.Execute("touch " + lena + "/neu.txt");
+            Check(Last().Text.StartsWith("Zugriff verweigert") && !File.Exists(lena + "/neu.txt"), "Ohne w am Ordner legt niemand etwas darin an");
+            // Ein Ordner für alle (777): Jeder legt darin an, Fremdes ändert und löscht aber nur, wer w an der Datei hat.
+            As("lena", "lenapw");
+            OS.Shell.Execute("mkdir offen");
+            OS.Shell.Execute("chmod 777 offen");
+            OS.Shell.Execute("write offen/liste.txt von lena");
+            OS.Shell.Execute("write frei.txt für alle");
+            OS.Shell.Execute("chmod 666 frei.txt");
+            As("mia", "miapw");
+            OS.Shell.Execute("rm " + lena + "/frei.txt");
+            Check(File.Exists(lena + "/frei.txt") && Last().Text.StartsWith("Zugriff verweigert"), "Löschen braucht w am Ordner, auch wenn die Datei allen offensteht");
+            OS.Shell.Execute("touch " + lena + "/offen/mia.txt");
+            bool shared = File.Exists(lena + "/offen/mia.txt") && FileModes.Of(lena + "/offen/mia.txt").Owner == "mia";
+            OS.Shell.Execute("write " + lena + "/offen/liste.txt von mia");
+            bool changed = File.ReadAllText(lena + "/offen/liste.txt") != "von lena";
+            OS.Shell.Execute("rm " + lena + "/offen/liste.txt");
+            Check(shared && !changed && File.Exists(lena + "/offen/liste.txt"), "In einem Ordner mit 777 legt jeder an, Fremdes ändert und löscht er nicht");
+            // Eine Datei ohne eigene Zeile (etwa von vor VIB-18) erbt. Verschoben behält sie, was sie geerbt hatte.
+            OS.Shell.Execute("chmod 777 /home/mia");
+            As("lena", "lenapw");
+            File.WriteAllText(lena + "/alt.txt", "alt");
+            OS.Shell.Execute("mv alt.txt /home/mia");
+            Check(File.Exists(Vfs.Root + "home/mia/alt.txt") && FileModes.Of(Vfs.Root + "home/mia/alt.txt").Owner == "lena"
+                && FileModes.Of(Vfs.Root + "home/mia/alt.txt").Bits == FileModes.Of(lena).Bits, "mv nimmt auch geerbte Rechte mit");
+            As("mia", "miapw");
+            OS.Shell.Execute("chmod 700 /home/mia");
+            OS.Shell.Execute("chmod 777 " + file);
+            Check(Last().Text == "Zugriff verweigert: " + file && FileModes.Of(file).Bits == FileModes.FileBits, "chmod darf nur der Besitzer");
+            OS.Shell.Execute("chown mia " + file);
+            Check(Last().Text.StartsWith("Keine Berechtigung") && FileModes.Of(file).Owner == "lena", "chown darf nur root");
+
+            // Es zählt genau eine Klasse: Wer in der Gruppe ist, bekommt die Rechte der Gruppe, auch wenn andere mehr dürfen.
+            As("lena", "lenapw");
+            OS.Shell.Execute("chmod 640 geheim.txt");
+            As("mia", "miapw");
+            OS.Shell.Execute("cat " + file);
+            bool group = Last().Text == "nur für mich";
+            As("lena", "lenapw");
+            OS.Shell.Execute("chmod 604 geheim.txt");
+            As("mia", "miapw");
+            OS.Shell.Execute("cat " + file);
+            Check(group && Last().Text == "Zugriff verweigert: " + file, "Die Rechte der Gruppe gelten für ihre Mitglieder, auch wenn andere mehr dürfen");
+            OS.Shell.Execute("chmod 64 " + file);
+            Check(Last().Text.StartsWith("Aufruf: chmod"), "chmod will drei Ziffern");
+
+            // root darf immer alles, Administratoren nur mit sudo.
+            As("lena", "lenapw");
+            OS.Shell.Execute("chmod 000 geheim.txt");
+            OS.Shell.Execute("chmod 700 /home/lena");
+            OS.Shell.Execute("cat geheim.txt");
+            Check(Last().Text == "Zugriff verweigert: " + file, "Auch der Besitzer braucht das Recht, er kann es sich aber geben");
+            OS.Shell.Execute("cat /home/mia");
+            Check(Last().Text.StartsWith("Zugriff verweigert"), "Administratoren kommen ohne sudo nicht in fremde Ordner");
+            As(UserManager.Root, "geheim");
+            OS.Shell.Execute("cat " + file);
+            Check(Last().Text == "nur für mich", "root hat immer Zugriff");
+            OS.Shell.Execute("chown mia:admin " + file);
+            Check(Last().Text == "---------- mia admin " + file, "root ändert Besitzer und Gruppe");
+            OS.Shell.Execute("chown niemand " + file);
+            bool nobody = Last().Text == "Unbekannter Nutzer: niemand";
+            OS.Shell.Execute("chown mia:niemand " + file);
+            Check(nobody && Last().Text == "Unbekannte Gruppe: niemand" && FileModes.Of(file).Group == "admin", "chown nennt unbekannte Nutzer und Gruppen");
+
+            // Verschieben nimmt die Rechte mit, Löschen vergisst sie, eine Kopie gehört dem, der kopiert.
+            OS.Shell.Execute("mv " + file + " " + lena + "/projekt");
+            string moved = lena + "/projekt/geheim.txt";
+            Check(FileModes.Of(moved).Owner == "mia" && FileModes.Of(moved).Bits == 0, "mv nimmt Besitzer und Rechte mit");
+            OS.Shell.Execute("cp " + moved + " " + lena + "/kopie.txt");
+            Check(FileModes.Of(lena + "/kopie.txt").Owner == "root" && FileModes.Of(lena + "/kopie.txt").Bits == 0, "Eine Kopie gehört dem, der kopiert, mit den Rechten der Quelle");
+            OS.Shell.Execute("rm " + lena + "/kopie.txt");
+            Check(FileModes.Of(lena + "/kopie.txt").Owner == "lena", "Gelöscht fällt die Zeile weg, ein neuer Name erbt vom Ordner");
+
+            // Nach einem Neustart gelten dieselben Rechte.
+            string saved = File.ReadAllText(Path.Combine(Vfs.SystemDirectory, "permissions.txt"));
+            FileModes.Load();
+            Check(saved.Contains("000;mia;admin;home/lena/projekt/geheim.txt\n") && FileModes.Of(moved).Owner == "mia" && FileModes.Of(lena).Bits == FileModes.HomeBits,
+                "Die Rechte stehen in system/permissions.txt und überstehen einen Neustart");
+            As("mia", "miapw");
+            OS.Shell.Execute("cat /system/permissions.txt");
+            Check(Last().Text.StartsWith("Zugriff verweigert"), "Die Rechtedatei ist Administratoren vorbehalten");
+            As(UserManager.Root, "geheim");
+        }
+
+        // Meldet einen Nutzer an und stellt das Terminal leer in seinen Home-Ordner, wie nach login.
+        private static void As(string name, string password)
+        {
+            OS.Users.Login(name, password);
+            OS.Shell.Clear();
+            OS.Shell.CurrentDirectory = OS.Users.Current.HomeDirectory;
         }
 
         // Ein Prozess, dessen Programm die Prüfung mitbringt.
