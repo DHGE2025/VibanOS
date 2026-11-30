@@ -37,6 +37,7 @@ namespace VibanOS.Core
         public static void Boot()
         {
             Interrupts = new InterruptManager();
+            Interrupts.StartTimer();
             Memory = new MemoryManager();
             Processes = new ProcessManager();
             Locks = new LockTable();
@@ -63,7 +64,7 @@ namespace VibanOS.Core
         public static bool Tick()
         {
             Ticks++;
-            Interrupts.Raise(InterruptManager.Timer);
+            if (!Interrupts.TimerRunning) Interrupts.Raise(InterruptManager.Timer);
             Shell.Tick();
             return Processes.Tick();
         }
