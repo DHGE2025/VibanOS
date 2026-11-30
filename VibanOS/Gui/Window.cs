@@ -4,8 +4,8 @@ using T = VibanOS.Design.Tokens;
 
 namespace VibanOS.Gui
 {
-    /// <summary>Sondertasten, unabhängig von COSMOS. Kernel.cs übersetzt die Tastatur hierher.</summary>
-    public enum Key { None, Enter, Backspace, Up, Down, Tab, PageUp, PageDown, Left, Right, Escape, Delete, F2, F8 }
+    /// <summary>Sondertasten, unabhängig von COSMOS. Kernel.cs übersetzt die Tastatur hierher. Save ist Strg+S.</summary>
+    public enum Key { None, Enter, Backspace, Up, Down, Tab, PageUp, PageDown, Left, Right, Escape, Delete, F2, F8, Home, End, Save }
 
     /// <summary>
     /// Basisklasse aller Fenster: Rahmen, Titelleiste, Schatten und die drei Fensterknöpfe.
@@ -28,6 +28,15 @@ namespace VibanOS.Gui
         protected abstract void DrawContent(Surface s, int x, int y, int w, int h);
 
         public virtual void OnKey(Key key, char c) { }
+
+        /// <summary>
+        /// Roter Knopf: true, wenn das Fenster zugehen darf. false: Es fragt erst nach (etwa nach ungesicherten Änderungen im
+        /// Editor) und setzt danach selbst CloseRequested, dann schließt der Schreibtisch es.
+        /// </summary>
+        public virtual bool AskClose() { return true; }
+
+        /// <summary>Das Fenster will zu. Der Schreibtisch schließt es im nächsten Durchlauf.</summary>
+        public bool CloseRequested;
 
         /// <summary>Mausklick in den Inhalt (Bildschirmkoordinaten). Titelleiste und Knöpfe erledigt der Schreibtisch.</summary>
         public virtual void OnClick(int px, int py) { }

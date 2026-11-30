@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using VibanOS.Core;
 using VibanOS.FileSystem;
+using VibanOS.Gui;
 using VibanOS.Platform;
 using VibanOS.Users;
 
@@ -164,6 +165,26 @@ namespace VibanOS.Cli.Commands
             bool fresh = !File.Exists(path);
             File.WriteAllText(path, Shell.Join(args, 1));
             if (fresh) FileModes.Created(path, false);
+        }
+    }
+
+    /// <summary>
+    /// Öffnet eine Datei im Texteditor (VIB-29). Eine Datei, die es noch nicht gibt, entsteht erst beim Sichern, wie bei vi.
+    /// Der Befehl prüft nur vorab, ob das klappen kann, gelesen und gesichert wird im Editor.
+    /// </summary>
+    public class EditCommand : FileCommand
+    {
+        public override string Name { get { return "edit"; } }
+        public override string Usage { get { return "edit <datei>"; } }
+        public override string Description { get { return "Datei im Texteditor öffnen, eine neue entsteht beim Sichern"; } }
+
+        public override void Execute(string[] args, Shell shell)
+        {
+            string path = Target(args, shell, Access.Read);
+            if (path == null) return;
+            if (Directory.Exists(path)) { shell.Error("Das ist ein Ordner: " + path); return; }
+            if (!File.Exists(path) && !Vfs.CanAccess(OS.Users.Current, path, Access.Write)) { shell.Error("Zugriff verweigert: " + path); return; }
+            EditorWindow.Request(path);
         }
     }
 

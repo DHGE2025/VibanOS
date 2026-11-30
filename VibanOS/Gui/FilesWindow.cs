@@ -12,7 +12,8 @@ namespace VibanOS.Gui
     /// <summary>
     /// Dateien: blättert durch die Festplatte wie der Finder. Links die Orte, oben Zurück, Ordnername und
     /// "Neuer Ordner", darunter die Liste. Ein Klick wählt aus, ein zweiter Klick auf dieselbe Zeile öffnet sie:
-    /// Ordner zeigen ihren Inhalt, Dateien ihren Text. Pfeiltasten wählen, Eingabe öffnet, Rücktaste geht zurück.
+    /// Ordner zeigen ihren Inhalt, Dateien gehen im Texteditor auf. Die Leertaste zeigt den Anfang einer Datei in der
+    /// Vorschau. Pfeiltasten wählen, Eingabe öffnet, Rücktaste geht zurück.
     /// Die gewählte Zeile lässt sich umbenennen (Knopf oder F2, Eingabefeld direkt in der Zeile) und löschen
     /// (Knopf oder Entf, mit Rückfrage). Alle Zugriffe laufen über Vfs.CanAccess, wie im Terminal, und was mv und rm
     /// nicht anfassen (Vfs.IsFixed), fasst auch Dateien nicht an.
@@ -28,7 +29,7 @@ namespace VibanOS.Gui
         private const int KindColumn = 100;    // Abstand der Spalte "Art" vom rechten Rand
         private const int ButtonWidth = 110;   // Knopf "Neuer Ordner"
         private const int PreviewBytes = 8192; // so viel einer Datei zeigt die Vorschau
-        private const int SheetWidth = 340;    // Warnung vor dem Ändern einer Systemdatei, höchstens so breit
+        internal const int SheetWidth = 340;   // Warnung vor dem Ändern einer Systemdatei, höchstens so breit (auch im Editor)
 
         private struct Hot { public int X, Y, W, H, Action; }
 
@@ -196,12 +197,25 @@ namespace VibanOS.Gui
 
         private string PathOf(int index) { return Vfs.Combine(folder, entries[index].Name); }
 
+        // Doppelklick und Eingabe: Ein Ordner zeigt seinen Inhalt, eine Datei geht im Texteditor auf (VIB-29).
         private void Open(int index)
         {
             if (index < 0 || index >= entries.Count) return;
             string path = PathOf(index);
             if (entries[index].Folder) Go(path);
             else if (!Vfs.CanAccess(OS.Users.Current, path, Access.Read)) message = "Zugriff verweigert: " + path;
+            // Inzwischen im Terminal gelöscht: Der Editor finge sonst still eine neue, leere Datei an.
+            else if (!File.Exists(path)) message = "Datei lässt sich nicht lesen: nicht gefunden.";
+            else EditorWindow.Request(path);
+            if (message != "") Reload();
+        }
+
+        // Leertaste: zeigt den Anfang einer Datei in der Vorschau, ohne sie zu öffnen, wie Quick Look im Finder.
+        private void Preview(int index)
+        {
+            if (index < 0 || index >= entries.Count || entries[index].Folder) return;
+            string path = PathOf(index);
+            if (!Vfs.CanAccess(OS.Users.Current, path, Access.Read)) message = "Zugriff verweigert: " + path;
             else
             {
                 lines.Clear();
@@ -478,6 +492,7 @@ namespace VibanOS.Gui
             else if (key == Key.PageUp) selected -= step;
             else if (key == Key.PageDown) selected += step;
             else if (key == Key.Enter) { Open(selected); return; }
+            else if (key == Key.None && c == ' ') { Preview(selected); return; }
             else if (key == Key.Backspace) { GoBack(); return; }
             else if (key == Key.F2) { if (selected >= 0) StartRename(false); return; }
             else if (key == Key.Delete) { if (selected >= 0) AskDelete(); return; }
@@ -720,7 +735,7 @@ namespace VibanOS.Gui
         }
 
         // Bricht Text an Leerzeichen in Zeilen um, die höchstens width breit sind. Ein zu langes Wort steht allein.
-        private static List<string> Wrap(Font font, string text, int width)
+        internal static List<string> Wrap(Font font, string text, int width)
         {
             List<string> result = new List<string>();
             string line = "";

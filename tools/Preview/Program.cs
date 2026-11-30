@@ -1629,13 +1629,13 @@ namespace VibanOS.Preview
                 "Lässt sich ein Eintrag nicht mehr öffnen, sagt Dateien es und liest den Ordner neu");
             ClickAt(files.CenterOf(FilesWindow.Item + files.IndexOf("plan.txt")));
             files.OnKey(Key.Down, '\0');
-            files.OnKey(Key.Enter, '\0');
-            Check(files.OpenFile != null && files.OpenFile.EndsWith("plan.txt") && files.Lines[0] == "Erster Eintrag", "Pfeil und Eingabe öffnen eine Datei");
+            files.OnKey(Key.None, ' '); // Leertaste: Vorschau
+            Check(files.OpenFile != null && files.OpenFile.EndsWith("plan.txt") && files.Lines[0] == "Erster Eintrag", "Pfeil und Leertaste zeigen eine Datei in der Vorschau");
             Shot(output, "9-dateien-text");
             files.OnKey(Key.Backspace, '\0');
             Picture(files); // neu zeichnen, die Liste ist wieder da
             ClickAt(files.CenterOf(FilesWindow.Item + files.IndexOf("liste.txt")));
-            files.OnKey(Key.Enter, '\0');
+            files.OnKey(Key.None, ' '); // Leertaste: Vorschau
             Check(files.Lines.Count == 3 && files.Lines[0] == "Milch" && files.Lines[1] == "Brot" && files.Lines[2] == "    Butter",
                 "Die Vorschau zeigt Windows-Zeilenenden, Tabulatoren und die UTF-8-Kennung sauber");
             File.WriteAllText(Path.Combine(home, "notizen", "ende.txt"), "eins\r\nzwei\r\n");
@@ -1664,7 +1664,7 @@ namespace VibanOS.Preview
             files.OnKey(Key.Backspace, '\0');
             Picture(files);
             ClickAt(files.CenterOf(FilesWindow.Item + files.IndexOf("lang.txt")));
-            files.OnKey(Key.Enter, '\0');
+            files.OnKey(Key.None, ' '); // Leertaste: Vorschau
             Picture(files);
             Check(files.Lines.Count == 2 && files.Lines[0].Length == 8192 && files.Lines[1] == "..." && files.Info == "Die ersten 8 KB der Datei",
                 "Von einer großen Datei liest die Vorschau nur den Anfang und sagt das in der Statusleiste");
@@ -1679,7 +1679,7 @@ namespace VibanOS.Preview
             files.OnKey(Key.Backspace, '\0');
             Picture(files);
             ClickAt(files.CenterOf(FilesWindow.Item + files.IndexOf("zeilen.txt")));
-            files.OnKey(Key.Enter, '\0');
+            files.OnKey(Key.None, ' '); // Leertaste: Vorschau
             Picture(files);
             Check(files.Lines.Count == 60 && files.Top == 0, "Jede Datei beginnt in der Vorschau oben, auch wenn die vorige weit geblättert war");
             files.OnKey(Key.Down, '\0');
@@ -1719,7 +1719,7 @@ namespace VibanOS.Preview
             Picture(files);
             int firstRow = FirstRow(files);
             Check(firstRow > 0 && files.CenterOf(FilesWindow.Item + files.IndexOf("d03.txt")) != null, "Die Liste blättert mit der Auswahl mit");
-            files.OnKey(Key.Enter, '\0');
+            files.OnKey(Key.None, ' '); // Leertaste: Vorschau
             Picture(files);
             bool opened = files.OpenFile != null && files.OpenFile.EndsWith("d03.txt") && files.Top == 0 && files.Lines[0] == "Inhalt 3";
             files.OnKey(Key.Backspace, '\0');
@@ -1757,7 +1757,7 @@ namespace VibanOS.Preview
             ClickAt(files.CenterOf(FilesWindow.PlaceHome));
             files.OnKey(Key.PageDown, '\0');
             files.OnKey(Key.PageDown, '\0');
-            files.OnKey(Key.Enter, '\0');
+            files.OnKey(Key.None, ' '); // Leertaste: Vorschau
             Check(files.OpenFile != null && files.OpenFile.EndsWith("windows.txt"), "Bild ab geht höchstens bis zum letzten Eintrag");
             files.OnKey(Key.Backspace, '\0');
             files.OnKey(Key.PageUp, '\0');
@@ -1777,12 +1777,12 @@ namespace VibanOS.Preview
             ClickAt(blank);
             Check(files.Message == "", "Der nächste Klick ins Leere räumt die alte Meldung weg");
             ClickAt(files.CenterOf(FilesWindow.Item + files.IndexOf("windows.txt")));
-            files.OnKey(Key.Enter, '\0');
+            files.OnKey(Key.None, ' '); // Leertaste: Vorschau
             Picture(files);
             ClickAt(blank); // mitten in den Text
             files.OnKey(Key.Backspace, '\0');
             Picture(files);
-            files.OnKey(Key.Enter, '\0');
+            files.OnKey(Key.None, ' '); // Leertaste: Vorschau
             Check(files.OpenFile != null && files.OpenFile.EndsWith("windows.txt"), "Ein Klick in die Vorschau hebt die Auswahl der Liste nicht auf");
             files.OnKey(Key.Backspace, '\0');
             Picture(files);
@@ -1923,6 +1923,7 @@ namespace VibanOS.Preview
             File.WriteAllText(rootSettings, settingsText);
             Check(gone, "Nach dem Bestätigen der Warnung lassen sich die Einstellungen löschen");
             ClickAt(files.CenterOf(FilesWindow.PlaceHome));
+            EditorChecks(files, home, output, dockRow);
             Directory.CreateDirectory(Path.Combine(home, "hier"));
             OS.Shell.Submit("cd /home/root/hier");
             ClickAt(files.CenterOf(FilesWindow.PlaceHome));
@@ -1964,7 +1965,7 @@ namespace VibanOS.Preview
             ClickAt(files.CenterOf(FilesWindow.Item + files.IndexOf("system")));
             ClickAt(files.CenterOf(FilesWindow.Item + files.IndexOf("system")));
             ClickAt(files.CenterOf(FilesWindow.Item + files.IndexOf("users.txt")));
-            ClickAt(files.CenterOf(FilesWindow.Item + files.IndexOf("users.txt")));
+            files.OnKey(Key.None, ' '); // Vorschau
             Check(files.OpenFile != null && files.Lines[0].Contains("root"), "Administratoren sehen die Nutzerdatei");
             string annaHome = Path.Combine(disk, "home", "anna");
             OS.Shell.Submit("mv /home/anna /home/anna2");
@@ -2002,6 +2003,7 @@ namespace VibanOS.Preview
             Check(annaRename && !files.Confirming && files.Message.StartsWith("Zugriff verweigert"), "Normale Nutzer können den Systemordner in Dateien nicht umbenennen oder löschen");
             Click(ControlX(files, Window.CloseButton), files.Y + T.Size.TitleBar / 2);
             Settle();
+            EditorRights();
             desktop.Open(Icons.Terminal);
             Type("passwd\n");
             bool askedGerman = OS.Shell.Masked && Platform.Hardware.GermanKeyboard;
@@ -2512,6 +2514,197 @@ namespace VibanOS.Preview
         }
 
         // Umleitung und Pipes (VIB-24): |, >, >>, < und die Filter grep, wc, head, tail, sort.
+        // Texteditor (VIB-29): Öffnen aus Dock, Terminal und Dateien, Tippen, Cursor, Umbruch, Blättern, Sichern, Rückfrage, Grenze.
+        private static void EditorChecks(FilesWindow files, string home, string output, int dockRow)
+        {
+            Click(DockIconX(Icons.Editor), dockRow);
+            Settle();
+            EditorWindow editor = desktop.Active as EditorWindow;
+            Check(editor != null && editor.FilePath == null && editor.Lines.Count == 1 && editor.Lines[0] == "" && !editor.Dirty,
+                "Das Blatt im Dock öffnet den Texteditor mit einer neuen, leeren Datei");
+            Type("Hallo\nWelt");
+            Check(editor.Content == "Hallo\nWelt" && editor.Row == 1 && editor.Column == 4 && editor.Dirty, "Im Editor tippt man Text und Zeilenumbrüche");
+            Press(Key.Up);
+            bool up = editor.Row == 0 && editor.Column == 4;
+            Press(Key.End);
+            bool end = editor.Column == 5;
+            Press(Key.Home);
+            bool home0 = editor.Column == 0;
+            Press(Key.Left);
+            bool stays = editor.Row == 0 && editor.Column == 0;
+            Press(Key.Down);
+            Press(Key.Backspace);
+            Type(" ");
+            Check(up && end && home0 && stays && editor.Content == "Hallo Welt" && editor.Row == 0 && editor.Column == 6,
+                "Pfeiltasten, Pos1 und Ende bewegen die Marke, Rücktaste am Zeilenanfang hängt die Zeile an die vorige");
+            Press(Key.End);
+            Press(Key.Delete);
+            Press(Key.Right);
+            Check(editor.Content == "Hallo Welt" && editor.Column == 10, "Entf und Pfeil rechts am Ende des Texts tun nichts");
+
+            // Sichern: Eine neue Datei bekommt erst einen Namen, im eigenen Ordner.
+            Press(Key.Save);
+            bool naming = editor.Naming && !File.Exists(Path.Combine(home, "Ohne Titel.txt"));
+            for (int i = 0; i < "Ohne Titel".Length; i++) Press(Key.Backspace);
+            Type("gruss");
+            Shot(output, "9-editor-sichern");
+            Type("\n");
+            string gruss = Path.Combine(home, "gruss.txt");
+            Check(naming && !editor.Naming && File.Exists(gruss) && File.ReadAllText(gruss) == "Hallo Welt" && !editor.Dirty
+                && editor.FilePath.EndsWith("gruss.txt") && editor.Message.StartsWith("Gesichert") && FileModes.Of(editor.FilePath).Owner == "root",
+                "Strg+S fragt bei einer neuen Datei nach dem Namen und sichert sie im eigenen Ordner, sie gehört dem Nutzer");
+
+            // Ungesicherte Änderungen gehen nicht still verloren.
+            Type("!");
+            Check(editor.Dirty && editor.Message == "", "Nach dem Tippen gilt die Datei als bearbeitet");
+            Click(ControlX(editor, Window.CloseButton), editor.Y + T.Size.TitleBar / 2);
+            Settle();
+            bool asked = editor.Asking && desktop.Active == editor;
+            Shot(output, "9-editor-frage");
+            Press(Key.Escape);
+            bool kept = !editor.Asking && editor.Dirty && desktop.Active == editor;
+            Click(ControlX(editor, Window.CloseButton), editor.Y + T.Size.TitleBar / 2);
+            Settle();
+            ClickAt(editor.CenterOf(EditorWindow.Discard));
+            Settle();
+            Check(asked && kept && !(desktop.Active is EditorWindow) && File.ReadAllText(gruss) == "Hallo Welt",
+                "Mit ungesicherten Änderungen fragt der rote Knopf nach, Abbrechen lässt den Text offen, Nicht sichern verwirft ihn");
+
+            // Doppelklick in Dateien öffnet die Datei im Editor.
+            ClickAt(files.CenterOf(FilesWindow.PlaceHome));
+            ClickAt(files.CenterOf(FilesWindow.Item + files.IndexOf("gruss.txt")));
+            ClickAt(files.CenterOf(FilesWindow.Item + files.IndexOf("gruss.txt")));
+            Settle();
+            editor = desktop.Active as EditorWindow;
+            Check(editor != null && editor.FilePath.EndsWith("gruss.txt") && editor.Content == "Hallo Welt" && !editor.Dirty && files.OpenFile == null,
+                "Ein Doppelklick auf eine Datei in Dateien öffnet sie im Texteditor");
+            ClickAt(editor.PointAt(0, 3));
+            Check(editor.Row == 0 && editor.Column == 3, "Ein Klick in den Text setzt die Marke");
+
+            // edit im Terminal (VIB-29), mit Umbruch und Blättern
+            string[] many = new string[200];
+            many[0] = new string('x', 300); // eine lange Zeile, die umbricht
+            for (int i = 1; i < many.Length; i++) many[i] = "Zeile " + (i + 1);
+            File.WriteAllText(Path.Combine(home, "viele.txt"), string.Join("\r\n", many));
+            OS.Shell.Submit("edit");
+            Check(Last().Style == LineStyle.Error && Last().Text.StartsWith("Aufruf: edit"), "edit ohne Datei sagt, wie es geht");
+            OS.Shell.Submit("edit /home/root/notizen");
+            Check(Last().Style == LineStyle.Error && Last().Text.StartsWith("Das ist ein Ordner"), "edit öffnet keinen Ordner");
+            OS.Shell.Submit("edit /home/root/viele.txt");
+            Settle();
+            Check(desktop.Active == editor && editor.FilePath.EndsWith("viele.txt") && editor.Lines.Count == 200 && editor.Lines[1] == "Zeile 2",
+                "edit öffnet eine Datei im Texteditor, Windows-Zeilenenden stören nicht");
+            Press(Key.Down);
+            Check(editor.Row == 0 && editor.Column > 0 && editor.Column < 300, "Eine lange Zeile bricht um, Pfeil ab geht in ihre nächste Bildschirmzeile");
+            Press(Key.PageDown);
+            Picture(editor);
+            bool paged = editor.Row > 1 && editor.Top > 0;
+            for (int i = 0; i < 30; i++) Press(Key.PageDown);
+            Picture(editor);
+            bool bottom = editor.Row == 199 && editor.Column == editor.Lines[199].Length;
+            for (int i = 0; i < 30; i++) Press(Key.PageUp);
+            Picture(editor);
+            Shot(output, "9-editor");
+            Check(paged && bottom && editor.Row == 0 && editor.Column == 0 && editor.Top == 0, "Bild auf und ab blättern im Editor, die Marke bleibt zu sehen");
+            Type("Neu ");
+            Press(Key.Save);
+            string saved = File.ReadAllText(Path.Combine(home, "viele.txt"));
+            Check(!editor.Dirty && saved.StartsWith("Neu xxx") && saved.Contains("\r\nZeile 2\r\n") && saved.EndsWith("Zeile 200"),
+                "Strg+S sichert eine bestehende Datei, Windows-Zeilenenden bleiben");
+
+            // Eine andere Datei mit ungesicherten Änderungen öffnen: erst die Rückfrage, Eingabe sichert.
+            Type("!");
+            OS.Shell.Submit("edit /home/root/neu2.txt");
+            Settle();
+            bool askedOpen = editor.Asking && editor.FilePath.EndsWith("viele.txt");
+            Press(Key.Enter);
+            Check(askedOpen && File.ReadAllText(Path.Combine(home, "viele.txt")).StartsWith("Neu !") && editor.FilePath.EndsWith("neu2.txt")
+                && !File.Exists(Path.Combine(home, "neu2.txt")) && editor.Content == "",
+                "Vor einer anderen Datei fragt der Editor nach ungesicherten Änderungen, Sichern sichert erst und öffnet dann");
+            Type("frisch");
+            Press(Key.Save);
+            Check(File.ReadAllText(Path.Combine(home, "neu2.txt")) == "frisch", "edit mit einem neuen Namen legt die Datei beim Sichern an");
+            ClickAt(editor.CenterOf(EditorWindow.NewFile));
+            Check(editor.FilePath == null && editor.Content == "", "Neu beginnt eine leere Datei");
+
+            // Nach einem Neustart: ein neues Fenster liest die gesicherte Datei wieder von der Platte.
+            Click(ControlX(editor, Window.CloseButton), editor.Y + T.Size.TitleBar / 2);
+            Settle();
+            OS.Shell.Submit("edit gruss.txt");
+            Settle();
+            EditorWindow again = desktop.Active as EditorWindow;
+            Check(again != null && again != editor && again.Content == "Hallo Welt", "Gesichertes steht nach dem Schließen in einem neuen Editor wieder da");
+            editor = again;
+
+            // Grenze: Eine große Datei füllt nicht den Speicher, der Editor liest nur ihren Anfang und lässt sie dann in Ruhe.
+            string big = Path.Combine(home, "gross.txt");
+            File.WriteAllText(big, new string('a', 100000));
+            OS.Shell.Submit("edit gross.txt");
+            Settle();
+            int read = 0;
+            foreach (string line in editor.Lines) read += line.Length;
+            Type("b");
+            bool refused = editor.Message.StartsWith("Die Datei ist zu groß") && editor.Content.IndexOf('b') < 0;
+            Press(Key.Save);
+            Check(editor.ReadOnly && read == EditorWindow.MaxBytes && refused && new FileInfo(big).Length == 100000 && editor.Info.StartsWith("Nur die ersten"),
+                "Von einer großen Datei liest der Editor nur 64 KB und ändert sie nicht");
+            string[] full = new string[656];
+            for (int i = 0; i < full.Length; i++) full[i] = new string('a', 99);
+            File.WriteAllText(big, string.Join("\n", full).Substring(0, EditorWindow.MaxBytes - 1)); // ein Byte unter der Grenze
+            OS.Shell.Submit("edit gross.txt");
+            Settle();
+            Press(Key.End);
+            Type("bc");
+            Check(!editor.ReadOnly && editor.Bytes == EditorWindow.MaxBytes && editor.Message.StartsWith("Mehr als 64 KB"),
+                "Auch beim Tippen wächst der Text nicht über 64 KB");
+            Press(Key.Save);
+            Check(new FileInfo(big).Length == EditorWindow.MaxBytes, "Eine Datei genau an der Grenze lässt sich sichern");
+            File.Delete(big);
+            Click(ControlX(editor, Window.CloseButton), editor.Y + T.Size.TitleBar / 2);
+            Settle();
+            File.Delete(Path.Combine(home, "viele.txt"));
+            File.Delete(Path.Combine(home, "neu2.txt"));
+            ClickAt(files.CenterOf(FilesWindow.PlaceHome));
+        }
+
+        // Texteditor als normaler Nutzer: Sichern prüft die Rechte mit Vfs.CanAccess wie 'write'.
+        private static void EditorRights()
+        {
+            OS.Shell.Submit("edit /home/root/gruss.txt");
+            Check(Last().Style == LineStyle.Error && Last().Text.StartsWith("Zugriff verweigert"), "edit öffnet keine fremde Datei ohne Leserecht");
+            // Ihr Home-Ordner gehört in diesem Abschnitt des Selbsttests noch root, die Datei aber anna (wie nach 'write').
+            string vfsFile = Vfs.Combine(OS.Users.Current.HomeDirectory, "eigen.txt");
+            File.WriteAllText(vfsFile, "Text");
+            FileModes.Created(vfsFile, false);
+            OS.Shell.Submit("edit /home/anna/eigen.txt");
+            Settle();
+            EditorWindow editor = desktop.Active as EditorWindow;
+            Type("!");
+            OS.Shell.Submit("chmod 444 /home/anna/eigen.txt");
+            Press(Key.Save);
+            string file = Path.Combine(Vfs.Root, "home", "anna", "eigen.txt");
+            Check(editor != null && editor.Dirty && editor.Message.StartsWith("Zugriff verweigert") && File.ReadAllText(file) == "Text",
+                "Ohne Schreibrecht sichert der Editor nicht und sagt es");
+            OS.Shell.Submit("chmod 644 /home/anna/eigen.txt");
+            Press(Key.Save);
+            Check(!editor.Dirty && File.ReadAllText(file) == "!Text", "Mit Schreibrecht klappt es");
+            OS.Shell.Submit("chmod 444 /home/anna/eigen.txt");
+            Click(ControlX(editor, Window.CloseButton), editor.Y + T.Size.TitleBar / 2);
+            Settle();
+            OS.Shell.Submit("edit /home/anna/eigen.txt");
+            Settle();
+            editor = desktop.Active as EditorWindow;
+            Type("x");
+            Check(editor.ReadOnly && editor.Content == "!Text" && editor.Message.StartsWith("Nur lesen") && editor.Info.EndsWith("nur lesen"),
+                "Eine Datei ohne Schreibrecht öffnet der Editor nur zum Lesen");
+            Press(Key.Save);
+            Check(editor.Message.StartsWith("Zugriff verweigert") && File.ReadAllText(file) == "!Text", "Strg+S ändert sie auch dann nicht");
+            Click(ControlX(editor, Window.CloseButton), editor.Y + T.Size.TitleBar / 2);
+            Settle();
+            File.Delete(vfsFile);
+            FileModes.Forget(vfsFile);
+        }
+
         private static void Pipes()
         {
             OS.Users.Login(UserManager.Root, "geheim");
@@ -3493,13 +3686,13 @@ namespace VibanOS.Preview
             desktop.OnMouse(x, y, false);
         }
 
-        // Öffnet eine Datei des gezeigten Ordners in der Vorschau, auch aus einer offenen Vorschau heraus.
+        // Zeigt eine Datei des gezeigten Ordners in der Vorschau (Leertaste), auch aus einer offenen Vorschau heraus.
         private static void ShowFile(FilesWindow files, string name)
         {
             if (files.OpenFile != null) files.OnKey(Key.Backspace, '\0');
             Picture(files);
             ClickAt(files.CenterOf(FilesWindow.Item + files.IndexOf(name)));
-            files.OnKey(Key.Enter, '\0');
+            files.OnKey(Key.None, ' '); // Leertaste: Vorschau
             Picture(files);
         }
 

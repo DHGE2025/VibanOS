@@ -8,10 +8,11 @@ namespace VibanOS.Gui
     {
         public const int Files = 0;
         public const int Terminal = 1;
-        public const int Activity = 2;
-        public const int Settings = 3;
-        public const int About = 4;
-        public const int Count = 5;
+        public const int Editor = 2;
+        public const int Activity = 3;
+        public const int Settings = 4;
+        public const int About = 5;
+        public const int Count = 6;
 
         // Richtungen der acht Zähne des Zahnrads, mal 100 (Kosinus und Sinus in 45°-Schritten).
         private static readonly int[] ToothX = { 100, 71, 0, -71, -100, -71, 0, 71 };
@@ -29,6 +30,22 @@ namespace VibanOS.Gui
             {
                 s.FillRoundRect(x, y, size, size, r, T.Color.Raised, T.Color.Sunken);
                 s.DrawText(Fonts.Mono, ">_", x + size / 5, y + size / 5, T.Color.TextPrimary);
+            }
+            else if (icon == Editor)
+            {
+                // Ein Blatt mit Textzeilen, hinter der letzten die Einfügemarke in der Akzentfarbe.
+                s.FillRoundRect(x, y, size, size, r, T.Color.Raised, T.Color.Sunken);
+                int pw = size / 2, ph = size * 5 / 8, left = x + (size - pw) / 2, top = y + (size - ph) / 2;
+                s.FillRoundRect(left, top, pw, ph, T.Radius.XS, T.Color.TextPrimary);
+                int line = size / 24 + 1, margin = pw / 6, lastY = top;
+                int[] widths = { 4, 3, 4, 2 }; // Länge der Zeilen in Vierteln
+                for (int i = 0; i < widths.Length; i++)
+                {
+                    lastY = top + ph / 6 + i * ph / 5;
+                    s.FillRect(left + margin, lastY, (pw - 2 * margin) * widths[i] / 4, line, T.Color.Track);
+                }
+                int caretX = left + margin + (pw - 2 * margin) / 2 + line;
+                s.FillRect(caretX, lastY - ph / 12, line, ph / 6, T.Color.Accent);
             }
             else if (icon == Activity)
             {
