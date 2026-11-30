@@ -27,6 +27,7 @@ Jeder Prozess hat eine `Mailbox` mit acht Plätzen. `Send` reiht ein und meldet 
 | `LockTable` | ebenda | Verzeichnis `OS.Locks`: Freigabe beim Beenden, Deadlock-Suche (`FindDeadlock`), Banker |
 | `GrabberProcess`, `ProdCons`, `ProducerProcess`, `ConsumerProcess` | [`Processes/DemoProcesses.cs`](https://github.com/DHGE2025/VibanOS/blob/development/VibanOS/Processes/DemoProcesses.cs) | Prozesse für `deadlock demo` und `prodcons` |
 | `Mailbox`, `Message` | [`Ipc/Mailbox.cs`](https://github.com/DHGE2025/VibanOS/blob/development/VibanOS/Ipc/Mailbox.cs) | `Send`, `SendSync`, `Receive`, `TryReceive` |
+| `DiningTable`, `Philosopher` | [`Sync/Philosophers.cs`](https://github.com/DHGE2025/VibanOS/blob/development/VibanOS/Sync/Philosophers.cs) | Die speisenden Philosophen der App Philosophen, Gabeln `gabel1` bis `gabel5` in `OS.Locks` |
 | `PingProcess`, `PongProcess`, `LoggerProcess` | [`Ipc/DemoProcesses.cs`](https://github.com/DHGE2025/VibanOS/blob/development/VibanOS/Ipc/DemoProcesses.cs) | Prozesse für `ipcdemo` |
 
 ## Befehle
@@ -89,9 +90,13 @@ Logger: Shell: Hallo Logger
 
 Bei `ipcdemo sync` füllt Ping erst die Mailbox von Pong, ein weiteres asynchrones Senden scheitert, das synchrone wartet blockiert, bis Pong abholt. `ipcdemo async` zeigt den Unterschied: Ping läuft nach dem Einreihen sofort weiter. Der Logger empfängt alles, was man ihm mit `msg send` schickt, und schreibt es ins Terminal. `mailbox <pid>` zeigt Nachrichten, die ein Prozess noch nicht abgeholt hat, etwa bei einem `counter`, der keine abholt. Die PIDs und die Reihenfolge der Zeilen hängen davon ab, was vorher lief.
 
+**Die speisenden Philosophen:** Die App Philosophen im Dock setzt fünf Prozesse an einen Tisch. Zwischen je zwei Plätzen liegt eine Gabel, ein Betriebsmittel mit einer Einheit. Jeder denkt eine Weile, nimmt dann die linke und die rechte Gabel, isst und legt beide zurück. Grau denkt, gelb wartet, grün isst. Von allein essen sie abwechselnd. „Deadlock erzwingen“ lässt alle zugleich zur linken Gabel greifen: Jeder hält eine und wartet auf die seines Nachbarn, der Tisch wird rot, und unten steht, wer auf wen wartet. Dieselben Gabeln zeigt `locks`, und `deadlock check` findet denselben Zyklus aus fünf Prozessen. „Auflösen“ beendet einen Philosophen, seine Gabeln werden frei, die anderen essen weiter. Mit dem Schalter „Banker-Algorithmus“ (derselbe wie `banker on`) entsteht beim nächsten „Deadlock erzwingen“ keiner: Der Letzte bekommt seine linke Gabel nicht, obwohl sie frei ist, und die App sagt, warum.
+
+![Die App Philosophen](design/philosophen.png)
+
 ## Bekannte Einschränkungen
 
-- Mutex und Semaphoren benutzen nur die Vorführprozesse, eigene lassen sich nicht per Befehl anlegen. Die Betriebsmittel sind fest `drucker` und `datei` mit je einer Einheit.
+- Mutex und Semaphoren benutzen nur die Vorführprozesse, eigene lassen sich nicht per Befehl anlegen. Die Betriebsmittel sind fest `drucker` und `datei` mit je einer Einheit, dazu die Gabeln `gabel1` bis `gabel5` der App Philosophen.
 - Weil die Prozesse kooperativ wechseln (siehe [Prozesse](prozesse.html)), braucht der übrige Kern keine Sperren. Echte Gleichzeitigkeit auf mehreren CPUs gibt es nicht.
 - Der Banker-Algorithmus kennt nur Betriebsmittel. Für Sperren meldet niemand einen Höchstbedarf an, Semaphoren zählen bei der Deadlock-Suche nicht mit, weil sie keinen Besitzer haben.
 - Prozesse im Deadlock und der Logger aus `ipcdemo` bleiben stehen, bis man sie mit `kill` beendet.

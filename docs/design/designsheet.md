@@ -27,6 +27,12 @@ So sieht es zusammengesetzt aus:
 
 ![Rückfrage im Texteditor bei ungesicherten Änderungen](editor-frage.png)
 
+![Philosophen](philosophen.png)
+
+![Deadlock am Tisch der Philosophen](philosophen-deadlock.png)
+
+![Vorführung mit Autopilot](vorfuehrung.png)
+
 ## Regeln
 
 1. **Nur Tokens.** In `VibanOS/Gui/` stehen keine rohen Farbwerte. Abstände, Radien und Maße kommen aus `T.Space.…`, `T.Radius.…` und `T.Size.…` (`using T = VibanOS.Design.Tokens;`). Maße, die nur ein einzelner Baustein kennt (etwa die Kästchengröße der Speicherkarte), stehen dort als benannte Konstante.
@@ -93,6 +99,7 @@ Alle Farben sind `0xAARRGGBB`. Werte mit Deckkraft unter `FF` scheinen durch.
 | `Folder`, `FolderBack` | `#5AB4F5`, `#3A8FDB` | Ordnersymbol in der App Dateien und im Dock: vorn die Mappe, dahinter Reiter und Rückseite |
 | `Shadow` | `#000000` | Schattenfarbe, die Deckkraft kommt aus `T.Shadow` |
 | `SnapAlpha` | 64 von 255 | Vorschau beim Andocken: `Accent` mit dieser Deckkraft, Rahmen in `Border` |
+| `RippleAlpha` | 112 von 255 | Kreis um einen Klick der Vorführung: `Accent`, wächst und blendet von dieser Deckkraft aus |
 | `CursorFill`, `CursorEdge` | `#111113`, `#FFFFFF` | Mauszeiger, auch die Doppelpfeile über einem Fensterrand |
 
 ## Schrift
@@ -145,6 +152,9 @@ Eingabefelder sind Pillen: Der Radius ist die halbe Höhe.
 | `Size.ResizeCorner` | 12 | So weit reicht eine Ecke an beiden Rändern entlang |
 | `Size.SnapEdge` | 4 | So nah am Bildschirmrand dockt ein gezogenes Fenster an |
 | `Size.SnapCorner` | 48 | So weit reicht eine Ecke beim Andocken an den Rändern entlang |
+| `Size.Seat`, `Size.Plate` | 56, 30 | Platz eines Philosophen und sein Teller in der App Philosophen |
+| `Size.Fork` | 26 | Länge einer Gabel, breit ist sie `Space.XS` |
+| `Size.Caption` | 880 | Tafel der Vorführung: so breit höchstens, sonst Bildschirmbreite minus 2 × `Space.XXL` |
 | `Size.WindowMinWidth`, `Size.WindowMinHeight` | 480, 280 | Kleinste Fenstergröße beim Ziehen. Dateien braucht neben der Seitenleiste mehr Platz und bleibt mindestens 560 breit, Einstellungen, Aktivität und Info werden nicht kleiner als beim Öffnen (die Aktivität nur niedriger, bis zwei Zeilen der Tabelle) |
 
 ## Schatten
@@ -174,6 +184,12 @@ Fenster bewegen sich kurz und ruhig, nie verspielt. Die Werte stehen in `T.Motio
 | `Motion.Shake` | 400 ms | Falsches Passwort oder Eingabe: Das Feld schüttelt sich dreimal um höchstens `Space.S`, immer schwächer, wie bei macOS |
 | `Motion.Hover` | 120 ms | Nutzerbild unter der Maus: In der Nutzerwahl wächst es um `Space.XS` je Seite und bekommt den Ring in `Accent`, auf der Anmeldung zeigt ein Ring in `TextTertiary`, dass es klickbar ist |
 | `Motion.Fade` | 150 ms | Neuer Platzhalter im Feld (nächster Schritt beim Anlegen, Passwort wiederholen) blendet ein |
+| `Motion.Fork` | 250 ms | Philosophen: Eine Gabel wandert zum Teller dessen, der sie nimmt, und zurück in die Mitte, bremst zum Ende |
+| `Motion.PointerMin`, `Motion.PointerMax` | 300 ms, 800 ms | Vorführung: Der Zeiger fährt zum Ziel, beschleunigt und bremst. Ein kurzer Weg dauert `PointerMin`, einer über den ganzen Bildschirm `PointerMax` |
+| `Motion.Click` | 110 ms | Vorführung: Pause vor dem Klick, so lange bleibt die Taste gedrückt |
+| `Motion.Type` | 45 ms | Vorführung: je getipptem Zeichen |
+| `Motion.Settle` | 400 ms | Vorführung: Pause nach einem Befehl, bevor es weitergeht |
+| `Motion.Ripple` | 400 ms | Vorführung: Kreis um einen Klick wächst und blendet aus |
 | `Motion.Blink` | 500 ms | Einfügemarke im Eingabefeld: so lange an, dann so lange aus. Jede Taste fängt den Takt von vorn an, beim Tippen steht sie also still. Neu gezeichnet wird dabei nur die Marke |
 
 ![Minimieren, auf halbem Weg ins Dock](minimieren.png)
@@ -193,6 +209,8 @@ Fenster bewegen sich kurz und ruhig, nie verspielt. Die Werte stehen in `T.Motio
 - **Systemeinstellungen** (`Gui/SettingsWindow.cs`): links eine Seitenleiste in `TitleBar`, Breite `Size.Sidebar`, die gewählte Seite als Fläche in `Accent` mit Radius `S`. Rechts der Seitentitel in `Fonts.Display`, darunter Gruppen in `Grouped` mit Radius `M` und Rahmen, Zeilen von `Size.Field` + `Space.M`, getrennt durch `Separator`. Beschriftung links in `Fonts.Body`, das Bedienelement rechtsbündig mit Abstand `L`. Eine Meldung steht unter dem Inhalt der Seite: ein Fehler in `Danger`, ein Hinweis in `Warning`.
 - **Dateien** (`Gui/FilesWindow.cs`): dieselbe Seitenleiste mit den Orten. Rechts oben eine Leiste von `Size.Field` + 2 × `Space.S` mit Zurück-Knopf und „Neuer Ordner“ in `Raised`, Radius `S`. Ist eine Zeile gewählt, stehen links davon „Umbenennen“ und „Löschen“, so breit wie ihre Beschriftung plus 2 × `Space.M`, mit Abstand `Space.S`. Beim Umbenennen steht an der Stelle des Namens ein Feld in `Sunken` mit Rahmen in `Border`, Radius `S`, `Space.XS` niedriger als die Zeile, die Einfügemarke in `Accent` steht still wie im Terminal und lässt sich mit den Pfeiltasten verschieben. Passt der Name nicht hinein, zeigt das Feld den Ausschnitt um die Marke. Die Rückfrage vor dem Löschen ersetzt die Statuszeile: links die Frage in `TextPrimary`, rechts „Abbrechen“ in `Raised` und „Löschen“ in `Danger` mit Text in `TextOnAccent`, beide `Size.Row` hoch. Rot, weil sich Löschen nicht rückgängig machen lässt. Bei einer Systemdatei (etwa `settings.txt`) kommt stattdessen eine Warnung: Die Liste wird mit `Scrim` abgedunkelt, darüber mittig eine Tafel in `TitleBar` mit Rahmen in `Border`, Radius `M`, Fensterschatten, höchstens 340 breit, Innenrand `Space.L`. Oben „ACHTUNG: SYSTEMDATEI“ in `Fonts.Caption` und `Warning`, darunter die Frage in `Fonts.Strong`, die Erklärung umbrochen in `TextSecondary`, unten rechts „Abbrechen“ in `Raised` und „Löschen“ in `Danger` oder „Umbenennen“ in `Accent`, beide `Size.Field` hoch. Darunter die Liste in Zeilen von `Size.Row`, jede zweite in `Grouped`, die gewählte in `Accent`. Ein Doppelklick oder Eingabe öffnet eine Datei im Texteditor, die Leertaste zeigt sie wie Quick Look in der Vorschau. Die Vorschau einer Datei steht in `Fonts.Mono` auf `Sunken` wie im Terminal und bricht lange Zeilen genauso um. Die Spalte „Art“ nennt nur Endungen bis vier Zeichen, damit sie in ihre Breite passt. Unten eine Statuszeile in `TextSecondary`, Meldungen dort in `Danger`. Ein leerer Ordner und eine leere Datei sagen das mittig in `TextTertiary`.
 - **Texteditor** (`Gui/EditorWindow.cs`): oben eine Leiste wie in Dateien (`Size.Field` + 2 × `Space.S`), links der Dateiname in `Fonts.Strong`, dahinter „· bearbeitet“ in `TextSecondary`, solange etwas ungesichert ist. Rechts „Neu“ und „Sichern“ in `Raised` mit Rahmen, Radius `S`, so breit wie ihre Beschriftung plus 2 × `Space.M`, Abstand `Space.S`. Beim Sichern einer neuen Datei steht links „Sichern als“ in `TextSecondary` und ein Eingabefeld als Pille in `Sunken` mit Rahmen, die Einfügemarke in `Accent` steht still. Darunter der Text in `Fonts.Mono` auf `Sunken` wie im Terminal, Rand `L` seitlich und `M` oben, lange Zeilen brechen um, die Einfügemarke ist ein Strich von `Size.Caret` in `Accent`. Unten die Statuszeile wie in Dateien: Zeile, Spalte und Zahl der Zeilen in `TextSecondary`, „Gesichert“ in `Success`, Fehler in `Danger`. Vor dem Verwerfen ungesicherter Änderungen kommt eine Tafel wie die Warnung in Dateien: Text mit `Scrim` abgedunkelt, oben „UNGESICHERTE ÄNDERUNGEN“ in `Fonts.Caption` und `Warning`, links „Nicht sichern“, rechts „Abbrechen“ in `Raised` und „Sichern“ in `Accent`. Im Dock ein Blatt mit Textzeilen und einer Einfügemarke in `Accent`.
+- **Philosophen** (`Gui/PhilosophersWindow.cs`): ein Tisch in `Raised` mit Rahmen, ein Rechteck mit Halbkreisen an den Enden, so hoch, wie es die Namen oben und unten erlauben. Die fünf Plätze verteilen sich gleich weit über den Rand, jeder ein Kreis von `Size.Seat` mit Ring in der Farbe des Zustands: `Track` denkt, `Warning` wartet, `Success` isst, `Danger` im Deadlock. Darin der Anfangsbuchstabe in `Fonts.Display` auf `TitleBar`. Daneben (beim oberen darüber) der Name in `Fonts.Strong` und der Zustand in `TextSecondary`. Vor jedem Platz ein Teller in `TitleBar` mit Rahmen. Gabeln sind Pillen von `Size.Fork` × `Space.XS`, die zur Tischmitte zeigen: frei in `TextSecondary` zwischen zwei Tellern, gehalten in `TextPrimary` neben dem Teller, im Deadlock in `Danger`. In der Mitte die Mahlzeiten in `Fonts.Display` oder „Deadlock“ in `Danger`. Oben links eine Legende mit Punkten. Darunter zwei Zeilen, was gerade passiert, und eine Leiste wie in Dateien: „Deadlock erzwingen“ in `Raised`, „Auflösen“ in `Accent`, sobald es einen Deadlock gibt (sonst ausgegraut), rechts der Schalter „Banker-Algorithmus“. Im Dock ein runder Tisch mit fünf Plätzen auf einem Verlauf von `WallBlob3` nach `WallBlob2`.
+- **Vorführung** (`Gui/Autopilot.cs`): eine Tafel unten über dem Dock, Abstand `Space.M`, höchstens `Size.Caption` breit, in `TitleBar` mit Rahmen in `Border`, Radius `M` und dem Schatten des Docks, Innenrand `Space.L`. Oben links der Fortschritt „3 / 15“ in `Fonts.Caption` und `TextSecondary`, daneben die Überschrift in `Fonts.Strong`, rechts „LEERTASTE: WEITER“ (im letzten Schritt „LEERTASTE: ENDE“) in `Fonts.Caption`, sobald der Schritt fertig ist. Darunter die Erklärung in zwei Zeilen `Fonts.Body`, die mit jedem Schritt in `Motion.Fade` einblendet, ganz unten ein Balken in `Separator` mit dem Fortschritt in `Accent`. Fenster enden während der Vorführung über der Tafel. Ein Klick des Autopiloten zeigt einen Kreis in `Accent` (`Motion.Ripple`, `RippleAlpha`).
 - **Sperrbildschirm**: Der aktuelle Hintergrund wird mit `Scrim` abgedunkelt. Datum und Uhrzeit stehen in `Fonts.Display`. Nutzerbild, Passwortfeld und Fehlermeldungen folgen der Anmeldung.
 - **Bildschirmschoner**: Nach der gewählten Zeit deckt `Shadow` den Bildschirm schwarz ab. Eine Eingabe zeigt wieder das Passwortfeld. Die Wartezeit ist eine breite Auswahl im Bereich Erscheinungsbild.
 - **V-Menü**: Klick auf das Logo öffnet unter der Menüleiste eine Tafel in `TitleBar` mit Radius `M` und Rahmen in `Border`. In der Zeile stehen die Aktion in `Fonts.Body` und das Kürzel in `Fonts.Caption`.
@@ -213,4 +231,4 @@ Die Bilder der Sitzungssperre schreibt Preview als `sperrbildschirm.png`, `sperr
 dotnet run --project tools/Preview
 ```
 
-Das schreibt die Bilder nach `preview/`. Nach einer Änderung am Design `designsheet.png`, `4-schreibtisch.png` (als `schreibtisch.png`), `1-anmeldung.png` (als `anmeldung.png`), `5-minimieren.png` (als `minimieren.png`), `6-einstellungen.png` (als `einstellungen.png`), `9-dateien.png` (als `dateien.png`), `9-editor.png` (als `editor.png`) und `9-editor-frage.png` (als `editor-frage.png`) von dort nach `docs/design/` kopieren.
+Das schreibt die Bilder nach `preview/`. Nach einer Änderung am Design `designsheet.png`, `4-schreibtisch.png` (als `schreibtisch.png`), `1-anmeldung.png` (als `anmeldung.png`), `5-minimieren.png` (als `minimieren.png`), `6-einstellungen.png` (als `einstellungen.png`), `9-dateien.png` (als `dateien.png`), `9-editor.png` (als `editor.png`) und `9-editor-frage.png` (als `editor-frage.png`), `philosophen.png`, `philosophen-deadlock.png` und `vorfuehrung.png` von dort nach `docs/design/` kopieren.
