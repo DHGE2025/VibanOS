@@ -86,40 +86,6 @@ namespace VibanOS.Cli.Commands
         }
     }
 
-    /// <summary>Wartet, gezählt vom Timer-Interrupt (VIB-14). Die Kernel-Schleife steht dabei nicht, Escape bricht ab.</summary>
-    public class SleepCommand : Command
-    {
-        public override string Name { get { return "sleep"; } }
-        public override string Usage { get { return "sleep <ms>"; } }
-        public override string Description { get { return "Warten, gezählt vom Timer-Interrupt"; } }
-
-        public override void Execute(string[] args, Shell shell)
-        {
-            int ms;
-            if (args.Length != 1 || !int.TryParse(args[0], out ms) || ms < 0) { shell.Error("Aufruf: " + Usage + " (ganze Millisekunden)"); return; }
-            if (!OS.Interrupts.TimerRunning) { shell.Error("Kein Timer-Interrupt: COSMOS hat beim Start keinen Timer gemeldet."); return; }
-            // Aufrunden: Wer 15 ms will, wartet zwei Interrupts, nicht einen.
-            long ticks = ((long)ms + InterruptManager.TimerPeriodMs - 1) / InterruptManager.TimerPeriodMs;
-            shell.Start(new SleepJob(OS.Interrupts.Now + ticks));
-        }
-
-        private class SleepJob : Job
-        {
-            private readonly long until;
-
-            public SleepJob(long until) { this.until = until; }
-
-            public override string Name { get { return "sleep"; } }
-
-            public override string Status
-            {
-                get { return "sleep: noch " + System.Math.Max(0, until - OS.Interrupts.Now) * InterruptManager.TimerPeriodMs + " ms, Escape bricht ab"; }
-            }
-
-            public override bool Step(Shell shell) { return OS.Interrupts.TimerTicks >= until; }
-        }
-    }
-
     /// <summary>Schickt einem Prozess ein Signal (VIB-14), wie kill unter Unix.</summary>
     public class SignalCommand : ProcessCommand
     {

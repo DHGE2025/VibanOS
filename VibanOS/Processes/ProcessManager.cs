@@ -72,9 +72,8 @@ namespace VibanOS.Processes
             Process p = Get(id);
             if (p == null) return false;
             p.State = ProcessState.Terminated;
-            Release(id);
             p.Mailbox.Close();
-            OS.Memory.FreeAll(id);
+            Release(id);
             All.RemoveAt(IndexOf(id));
             if (p.Context != null) dying.Add(p);
             OS.Changed = true;

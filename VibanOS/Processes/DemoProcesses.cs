@@ -226,6 +226,8 @@ namespace VibanOS.Processes
 
         public int Missing { get { int n = 0; for (int i = 1; i <= ProdCons.Total; i++) if (Seen[i] == 0) n++; return n; } }
         public int Doubled { get { int n = 0; for (int i = 1; i <= ProdCons.Total; i++) if (Seen[i] > 1) n++; return n; } }
+    }
+
     /// <summary>Prozess ohne eigenes Programm für memdemo (VIB-7): Er hat nur Speicher, mit dem die Shell vorführt.</summary>
     public class DemoProcess : Process
     {

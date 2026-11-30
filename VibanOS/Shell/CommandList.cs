@@ -34,6 +34,13 @@ namespace VibanOS.Cli
             shell.Register(new DfCommand());
             shell.Register(new FormatCommand());
 
+            // Filter für Pipes und Umleitung (VIB-24)
+            shell.Register(new GrepCommand());
+            shell.Register(new WcCommand());
+            shell.Register(new HeadCommand());
+            shell.Register(new TailCommand());
+            shell.Register(new SortCommand());
+
             // Prozesse (VIB-3)
             shell.Register(new PsCommand());
             shell.Register(new StartCommand());
@@ -47,7 +54,6 @@ namespace VibanOS.Cli
             shell.Register(new DeadlockCommand());
             shell.Register(new BankerCommand());
             shell.Register(new ProdconsCommand());
-          
             // Nachrichten (VIB-13)
             shell.Register(new MsgCommand());
             shell.Register(new MailboxCommand());
@@ -104,7 +110,6 @@ namespace VibanOS.Cli
             
             // Interrupts (VIB-14)
             shell.Register(new UptimeCommand());
-            shell.Register(new SleepCommand());
             shell.Register(new SignalCommand());
             shell.Register(new SliceCommand());
 

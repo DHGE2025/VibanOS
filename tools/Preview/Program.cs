@@ -681,8 +681,6 @@ namespace VibanOS.Preview
 
             // Skripte (VIB-28): sh führt je Durchlauf der Kernel-Schleife eine Zeile aus, mit Variablen, if, for und sleep.
             OS.Shell.Clear(); // Der Test zählt nur die neuen Zeilen im begrenzten Terminalpuffer.
-            long fakeClock = 0;
-            Shell.Clock = () => fakeClock += 50; // jede Abfrage 50 ms später: sleep wartet ohne echte Zeit
             Type("cd /home/root\n");
             string rootHome = Path.Combine(disk, "home", "root");
             File.WriteAllText(Path.Combine(rootHome, "probe.sh"), "#!/bin/sh\n# Kommentar\r\nname=Welt\n\necho \"Hallo $name\"\nfor x in a \"b c\"\n  echo Runde $x\ndone\n"
@@ -783,7 +781,6 @@ namespace VibanOS.Preview
             OS.Tick();
             VibanOS.Users.User me = OS.Users.Current;
             OS.Users.Current = OS.Users.Find("anna");
-            fakeClock += 10000;
             Finish();
             OS.Users.Current = me;
             Check(!OS.Shell.Busy && Shown("sh warten.sh beendet, weil der Nutzer gewechselt hat.") && !Shown("NIEMALS"), "Ein Skript läuft nicht als anderer Nutzer weiter");
@@ -2013,9 +2010,10 @@ namespace VibanOS.Preview
             Pieces();
             Contexts();
             Permissions();
-            Deadlocks();
             Interrupts();
             IpcChecks(output);
+            Pipes();
+            Deadlocks(); // am Ende, damit die Prozessnummern in den Bildern davor gleich bleiben
 
             Directory.SetCurrentDirectory(output);
             // Aufräumen kippt den bestandenen Test nicht: Unter Windows lässt sich ein Ordner nicht löschen, solange ein
@@ -2467,6 +2465,174 @@ namespace VibanOS.Preview
             foreach (Process p in OS.Processes.All) p.Stopped = false;
         }
 
+        // Umleitung und Pipes (VIB-24): |, >, >>, < und die Filter grep, wc, head, tail, sort.
+        private static void Pipes()
+        {
+            OS.Users.Login(UserManager.Root, "geheim");
+            string home = OS.Users.Current.HomeDirectory, folder = Vfs.Combine(home, "pipes");
+            Directory.CreateDirectory(folder);
+            OS.Shell.CurrentDirectory = folder;
+            File.WriteAllText(Vfs.Combine(folder, "b.txt"), "b");
+            File.WriteAllText(Vfs.Combine(folder, "a.txt"), "a");
+            Directory.CreateDirectory(Vfs.Combine(folder, "ordner"));
+
+            StopClocks();
+            OS.Shell.Execute("start clock");
+            OS.Shell.Clear();
+            OS.Shell.Execute("ps | grep clock");
+            string row = OS.Shell.Lines.Count > 0 ? Last().Text : "";
+            Check(OS.Shell.Lines.Count == 1 && row.Contains("clock"), "ps | grep clock zeigt nur die passende Zeile");
+            int words = 0;
+            foreach (string part in row.Split(' ')) if (part != "") words++;
+            OS.Shell.Clear();
+            OS.Shell.Execute("ps | grep clock | wc");
+            Check(Output() == "1 Zeile, " + words + " Wörter, " + row.Length + " Zeichen", "Mehrere Pipes hintereinander");
+
+            OS.Shell.Clear();
+            OS.Shell.Execute("ls > liste.txt");
+            bool quiet = OS.Shell.Lines.Count == 0;
+            OS.Shell.Execute("ls");
+            string listed = Output();
+            OS.Shell.Clear();
+            OS.Shell.Execute("cat liste.txt");
+            Check(quiet && Output() == listed && File.ReadAllText(Vfs.Combine(folder, "liste.txt")) == listed, "ls > liste.txt und cat liste.txt zeigen dasselbe");
+            Check(listed.Contains("liste.txt"), "Wie unter Unix gibt es die Zieldatei schon, während der Befehl läuft");
+            // Über | kommt eine Datei in denselben Zeilen an wie über <: Tabulatoren bleiben, das letzte Zeilenende zählt nicht.
+            File.WriteAllText(Vfs.Combine(folder, "tab.txt"), "a\tb\nc\n");
+            OS.Shell.Clear();
+            OS.Shell.Execute("wc < tab.txt");
+            string direct = Output();
+            OS.Shell.Clear();
+            OS.Shell.Execute("cat tab.txt | wc");
+            string piped = Output();
+            OS.Shell.Clear();
+            OS.Shell.Execute("cat tab.txt | tail 1");
+            Check(direct == piped && Output() == "c", "cat datei | wc zählt wie wc < datei, tail 1 liefert die letzte Zeile");
+            OS.Shell.Execute("echo eins > z.txt");
+            OS.Shell.Execute("echo zwei >> z.txt");
+            OS.Shell.Execute("echo \"drei | vier\" >>z.txt");
+            Check(File.ReadAllText(Vfs.Combine(folder, "z.txt")) == "eins\nzwei\ndrei | vier", "> schreibt neu, >> hängt eine Zeile an, | in Anführungszeichen ist Text");
+            OS.Shell.Execute("echo eins > z.txt");
+            Check(File.ReadAllText(Vfs.Combine(folder, "z.txt")) == "eins", "> überschreibt");
+
+            File.WriteAllText(Vfs.Combine(folder, "w.txt"), "Birne\napfel\nÄpfel\nApfel\n");
+            OS.Shell.Clear();
+            OS.Shell.Execute("sort < w.txt");
+            Check(Output() == "Apfel\nBirne\napfel\nÄpfel", "sort sortiert nach Zeichencode, ohne Ländereinstellung");
+            OS.Shell.Clear();
+            OS.Shell.Execute("wc < w.txt");
+            Check(Output() == "4 Zeilen, 4 Wörter, 20 Zeichen", "wc zählt Zeilen, Wörter und Zeichen, das letzte Zeilenende beginnt keine Zeile");
+            OS.Shell.Clear();
+            OS.Shell.Execute("sort < w.txt | head 2");
+            string head = Output();
+            OS.Shell.Clear();
+            OS.Shell.Execute("sort < w.txt | tail -n 1");
+            string tail = Output();
+            OS.Shell.Clear();
+            OS.Shell.Execute("help > hilfe.txt");
+            OS.Shell.Execute("head < hilfe.txt");
+            int ten = OS.Shell.Lines.Count;
+            OS.Shell.Execute("tail 0 < hilfe.txt");
+            Check(head == "Apfel\nBirne" && tail == "Äpfel" && ten == 10 && OS.Shell.Lines.Count == 10, "head und tail zeigen die ersten und letzten Zeilen, ohne Angabe 10");
+            OS.Shell.Clear();
+            OS.Shell.Execute("grep Apfel < w.txt");
+            Check(Output() == "Apfel", "grep unterscheidet Groß- und Kleinschreibung");
+
+            // Fehler gehen ins Terminal, nicht in die Datei.
+            OS.Shell.Clear();
+            OS.Shell.Execute("cat fehlt.txt > leer.txt");
+            Check(OS.Shell.Lines.Count == 1 && Last().Style == LineStyle.Error && File.ReadAllText(Vfs.Combine(folder, "leer.txt")) == "", "Fehler gehen ins Terminal, nicht in die Datei");
+            OS.Shell.Clear();
+            OS.Shell.Execute("cat leer.txt | wc");
+            string empty = Output();
+            OS.Shell.Clear();
+            OS.Shell.Execute("wc < leer.txt");
+            Check(empty == Output() && empty.StartsWith("0 Zeilen"), "Eine leere Datei hat auch in der Pipe keine Zeile");
+            OS.Shell.Execute("grep x");
+            Check(Last().Style == LineStyle.Error && Last().Text.Contains("liest aus einer Pipe"), "Ein Filter ohne Eingabe sagt, wie es geht");
+            OS.Shell.Execute("echo a|b");
+            Check(Last().Text.StartsWith("Unbekannter Befehl: b"), "| ohne Anführungszeichen trennt Befehle");
+            string[] wrong = { "| grep x", "ls |", "ls >", "ls > a.txt | grep a", "grep a < a.txt < b.txt", "ls | grep a < a.txt", "ls > a.txt > b.txt" };
+            bool refused = true;
+            for (int i = 0; i < wrong.Length; i++)
+            {
+                OS.Shell.Clear();
+                OS.Shell.Execute(wrong[i]);
+                refused &= OS.Shell.Lines.Count == 1 && Last().Style == LineStyle.Error;
+            }
+            Check(refused && File.ReadAllText(Vfs.Combine(folder, "a.txt")) == "a", "Falsch gesetzte |, < und > werden abgelehnt, ohne etwas auszuführen");
+            OS.Shell.Execute("ls > ordner");
+            Check(Last().Text.StartsWith("Das ist ein Ordner"), "> schreibt nicht in einen Ordner");
+
+            // Was nachfragt oder in Schritten arbeitet, lässt sich nicht umleiten. Es fängt gar nicht erst an.
+            OS.Shell.Execute("passwd | grep x");
+            Check(!OS.Shell.Asking && Last().Text.StartsWith("passwd: Befehle mit Rückfrage"), "Eine Rückfrage bleibt nicht in einer Pipe hängen");
+            OS.Shell.Clear();
+            OS.Shell.Execute("rm -r ordner > log.txt");
+            Check(!OS.Shell.Busy && Directory.Exists(Vfs.Combine(folder, "ordner")) && OS.Shell.Lines.Count == 1
+                && Last().Text.StartsWith("rm: Befehle mit Rückfrage") && !File.Exists(Vfs.Combine(folder, "log.txt")),
+                "Arbeit in Schritten startet nicht in einer Umleitung");
+
+            // In einem Skript (VIB-28) läuft dessen Arbeit schon: Pipes und Umleitungen gehen, abgelehnt wird nur, was die Zeile startet.
+            File.WriteAllText(Vfs.Combine(folder, "p.sh"), "echo eins | wc\necho zwei > s.txt\necho fertig\n");
+            OS.Shell.Clear();
+            OS.Shell.Execute("sh p.sh");
+            Finish();
+            string scriptOut = Vfs.Combine(folder, "s.txt");
+            Check(!OS.Shell.Busy && File.Exists(scriptOut) && File.ReadAllText(scriptOut) == "zwei" && Last().Text == "fertig" && OS.Shell.Lines.Count == 2,
+                "Pipes und Umleitungen laufen auch in einem Skript");
+            File.WriteAllText(Vfs.Combine(folder, "r.sh"), "sleep 1 > log.txt\necho weiter\n");
+            OS.Shell.Clear();
+            OS.Shell.Execute("sh r.sh");
+            Finish();
+            string log = Vfs.Combine(folder, "log.txt");
+            Check(!OS.Shell.Busy && !Shown("weiter") && Last().Text.Contains("abgebrochen nach dem Fehler in Zeile 1") && !File.Exists(log)
+                && !File.ReadAllText(Path.Combine(Vfs.SystemDirectory, "permissions.txt")).Contains("log.txt"),
+                "Startet eine Zeile im Skript Arbeit in einer Umleitung, endet nur sie, und das Skript bricht mit dem Fehler ab");
+            Check(OS.Shell.Complete("ps | gre", new List<string>()) == "ps | grep " && OS.Shell.Complete("cat a.txt >lis", new List<string>()) == "cat a.txt >liste.txt",
+                "Tab ergänzt nach | einen Befehl und nach > eine Datei");
+
+            // Dieselben Rechte wie cat und write.
+            string open = Vfs.Combine(Vfs.Root, "offen"), foreign = Vfs.Combine(open, "fremd.txt");
+            Directory.CreateDirectory(open);
+            File.WriteAllText(foreign, "alt");
+            OS.Shell.Execute("chmod 666 " + foreign);
+            OS.Users.Add("pia", "piapw", UserManager.UserGroup);
+            OS.Users.Login("pia", "piapw");
+            OS.Shell.Execute("ls > /system/liste.txt");
+            bool written = File.Exists(Path.Combine(Vfs.SystemDirectory, "liste.txt"));
+            OS.Shell.Execute("grep root < /system/users.txt");
+            Check(!written && Last().Text == "Zugriff verweigert: " + Vfs.SystemDirectory + Vfs.Separator + "users.txt", "Umleitung prüft die Rechte wie cat und write");
+            // VIB-18: > ändert wie write eine beschreibbare Datei auch im fremden Ordner, legt dort aber nichts an.
+            OS.Shell.Execute("echo neu > " + foreign);
+            OS.Shell.Execute("echo neu > " + Vfs.Combine(open, "anders.txt"));
+            Check(File.ReadAllText(foreign) == "neu" && !File.Exists(Vfs.Combine(open, "anders.txt")) && Last().Text.StartsWith("Zugriff verweigert"),
+                "> braucht für eine bestehende Datei nur ihr w, für eine neue das w am Ordner");
+            string mine = Vfs.Combine(OS.Users.Current.HomeDirectory, "eigen.txt");
+            OS.Shell.Execute("echo hallo > " + mine);
+            Check(FileModes.Of(mine).Owner == "pia" && FileModes.Of(mine).Bits == FileModes.FileBits, "Eine mit > neu angelegte Datei gehört dem Nutzer, mit 644");
+            OS.Users.Login(UserManager.Root, "geheim");
+            Directory.Delete(open, true);
+            FileModes.Forget(open);
+            OS.Shell.CurrentDirectory = home;
+            StopClocks();
+        }
+
+        private static void StopClocks()
+        {
+            foreach (Process p in new List<Process>(OS.Processes.All))
+                if (p.Name == "clock") OS.Processes.Kill(p.Id);
+            OS.Tick();
+        }
+
+        // Alle Zeilen des Terminals, mit Zeilenende getrennt.
+        private static string Output()
+        {
+            List<string> texts = new List<string>();
+            foreach (ShellLine line in OS.Shell.Lines) texts.Add(line.Text);
+            return string.Join("\n", texts);
+        }
+
         // Zugriffsbeschränkung (VIB-18): Besitzer, Gruppe und Rechte aus system/permissions.txt, chmod, chown, ls -l.
         private static void Permissions()
         {
@@ -2624,6 +2790,8 @@ namespace VibanOS.Preview
             OS.Users.Login(name, password);
             OS.Shell.Clear();
             OS.Shell.CurrentDirectory = OS.Users.Current.HomeDirectory;
+        }
+
         // Synchronisation und Deadlocks (VIB-8): Freigabe beim Beenden, Erkennung, Banker, Erzeuger/Verbraucher.
         private static void Deadlocks()
         {
@@ -2785,6 +2953,8 @@ namespace VibanOS.Preview
                 "prodcons lässt sich wiederholen und legt dabei keine neuen Semaphoren an");
             foreach (Process p in again.Workers) OS.Processes.Kill(p.Id);
             OS.Tick();
+        }
+
         private const long BootClock = 5000; // Stand der Uhr beim Start, nicht 0: Der Timer muss von dort an rechnen
         private static long timerClock;
 
@@ -2815,29 +2985,28 @@ namespace VibanOS.Preview
                 "Kommen verschluckte Interrupts im Schwall nach, läuft die Uhr höchstens einen Tick vor");
             // Eine Sekunde lang kam wieder keiner: sleep wartet trotzdem ab jetzt, nicht ab dem letzten Interrupt.
             timerClock += 100 * InterruptManager.TimerPeriodMs;
-            OS.Shell.Execute("sleep 25");
-            bool counted = OS.Shell.Prompt == "sleep: noch 30 ms, Escape bricht ab";
+            OS.Shell.Execute("sleep 0.025");
+            bool counted = OS.Shell.Prompt == "sleep: noch 1 s, Escape bricht ab";
             Platform.Hardware.FireTimer(1);
             OS.Tick();
             Check(counted && OS.Shell.Busy, "sleep zählt ab der Uhr, auch wenn Interrupts verschluckt sind");
-            OS.Shell.Cancel();
+            timerClock += 3 * InterruptManager.TimerPeriodMs;
+            OS.Tick();
+            bool clockOnly = OS.Shell.Busy;
+            Platform.Hardware.FireTimer(1);
+            OS.Tick();
+            Check(clockOnly && !OS.Shell.Busy, "sleep endet mit dem Timer-Interrupt, nicht schon an der Uhr");
             timerClock = BootClock; // Ab hier steht die Uhr wieder: Jeder Interrupt zählt einen Tick.
 
-            // sleep wartet auf den Timer, nicht auf Durchläufe der Kernel-Schleife.
-            OS.Shell.Execute("sleep 25");
-            Check(OS.Shell.Busy && OS.Shell.Prompt == "sleep: noch 30 ms, Escape bricht ab", "sleep rundet auf ganze Timer-Interrupts auf");
+            // sleep wartet auf den Timer, nicht auf Durchläufe der Kernel-Schleife, aufgerundet auf ganze Interrupts.
+            OS.Shell.Execute("sleep 0.025");
             for (int i = 0; i < 50; i++) OS.Tick();
             Platform.Hardware.FireTimer(2);
             OS.Tick();
-            bool waiting = OS.Shell.Busy && OS.Shell.Prompt == "sleep: noch 10 ms, Escape bricht ab";
+            bool waiting = OS.Shell.Busy;
             Platform.Hardware.FireTimer(1);
             OS.Tick();
-            Check(waiting && !OS.Shell.Busy, "sleep endet nach genau so vielen Timer-Interrupts");
-            OS.Shell.Execute("sleep 1000");
-            OS.Shell.Cancel();
-            Check(!OS.Shell.Busy, "Escape bricht sleep ab");
-            OS.Shell.Execute("sleep bald");
-            Check(Last().Style == LineStyle.Error && Last().Text.StartsWith("Aufruf: sleep <ms>") && !OS.Shell.Busy, "sleep nennt den Aufruf");
+            Check(waiting && !OS.Shell.Busy, "sleep endet nach genau so vielen Timer-Interrupts, aufgerundet");
 
             // Signale: Der eigene Handler des Zählers fängt USR1, die anderen haben ihre Standardwirkung.
             OS.Shell.Execute("start counter");
@@ -2921,15 +3090,16 @@ namespace VibanOS.Preview
             if (!done()) throw new Exception("Prüfung fehlgeschlagen: Darauf hat der Scheduler vergeblich gewartet");
         }
 
-        // Lässt einen Befehl, der in Schritten arbeitet (rm -r, cp -r), weiterlaufen, bis er fertig ist oder nachfragt.
-        private static void Finish() { Until(() => !OS.Shell.Busy || OS.Shell.Asking); }
+        // Lässt einen Befehl, der in Schritten arbeitet (rm -r, cp -r, sleep), weiterlaufen, bis er fertig ist oder nachfragt.
+        // Der Timer läuft dabei mit, sleep zählt an ihm (VIB-14).
+        private static void Finish() { Until(() => { if (OS.Shell.Busy) Platform.Hardware.FireTimer(1); return !OS.Shell.Busy || OS.Shell.Asking; }); }
 
         private static void CheckTabCompletion(string home, string output)
         {
             Type("ca\t\n");
             Check(OS.Shell.History[OS.Shell.History.Count - 1] == "cat ", "Tab ergänzt ca zu cat mit Leerzeichen");
 
-            Type("gr\t\t\n");
+            Type("grou\t\t\n"); // "gr" träfe auch grep (VIB-24)
             Check(OS.Shell.History[OS.Shell.History.Count - 1] == "group" && Shown("groupadd") && Shown("groupdel") && Shown("groups"),
                 "Zwei Tabs ergänzen zuerst den gemeinsamen Befehlsanfang und zeigen dann die Treffernamen");
 
