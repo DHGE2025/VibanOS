@@ -26,11 +26,21 @@ namespace VibanOS.Cli
             shell.Register(new TouchCommand());
             shell.Register(new CatCommand());
             shell.Register(new WriteCommand());
+            shell.Register(new EditCommand()); // Texteditor (VIB-29)
             shell.Register(new RmCommand());
             shell.Register(new CpCommand());
             shell.Register(new MvCommand());
+            shell.Register(new ChmodCommand());
+            shell.Register(new ChownCommand());
             shell.Register(new DfCommand());
             shell.Register(new FormatCommand());
+
+            // Filter für Pipes und Umleitung (VIB-24)
+            shell.Register(new GrepCommand());
+            shell.Register(new WcCommand());
+            shell.Register(new HeadCommand());
+            shell.Register(new TailCommand());
+            shell.Register(new SortCommand());
 
             // Prozesse (VIB-3)
             shell.Register(new PsCommand());
@@ -46,6 +56,12 @@ namespace VibanOS.Cli
             shell.Register(new NiceCommand());
             shell.Register(new SchedStatCommand());
             shell.Register(new SchedTestCommand());
+
+            // Synchronisation und Deadlocks (VIB-8)
+            shell.Register(new LocksCommand());
+            shell.Register(new DeadlockCommand());
+            shell.Register(new BankerCommand());
+            shell.Register(new ProdconsCommand());
 
             // Nachrichten (VIB-13)
             shell.Register(new MsgCommand());
@@ -68,6 +84,14 @@ namespace VibanOS.Cli
             shell.Register(new FragstatCommand());
             shell.Register(new CompactCommand());
             shell.Register(new FragtestCommand());
+
+            // Speicherschutz (VIB-7)
+            shell.Register(new ProtectCommand());
+            shell.Register(new PeekCommand());
+            shell.Register(new PokeCommand());
+            shell.Register(new MemlogCommand());
+            shell.Register(new ShareCommand());
+            shell.Register(new MemdemoCommand());
 
             // Nutzer (VIB-16)
             shell.Register(new WhoamiCommand());
@@ -92,11 +116,20 @@ namespace VibanOS.Cli
             shell.Register(new SendCommand());
             shell.Register(new SyscallsCommand());
             shell.Register(new InterruptsCommand());
+            
+            // Interrupts (VIB-14)
+            shell.Register(new UptimeCommand());
+            shell.Register(new SignalCommand());
+            shell.Register(new SliceCommand());
 
             // Skripte (VIB-28)
             shell.Register(new ShCommand());
             shell.Register(new SleepCommand());
             shell.Register(new SetCommand());
+
+            // Netzwerk (VIB-23)
+            shell.Register(new IfconfigCommand());
+            shell.Register(new PingCommand());
         }
     }
 }

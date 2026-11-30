@@ -97,7 +97,7 @@ namespace VibanOS.Processes
             {
                 State = ProcessState.Terminated;
                 OS.Processes.RecordEnd(this);
-                OS.Memory.FreeAll(Id);
+                OS.Processes.Release(Id);
             }
         }
 

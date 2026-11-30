@@ -1,5 +1,7 @@
 # VibanOS
 
+[![Prüfen](https://github.com/DHGE2025/VibanOS/actions/workflows/check.yml/badge.svg?branch=development)](https://github.com/DHGE2025/VibanOS/actions/workflows/check.yml)
+
 Ein Betriebssystem in C#, gebaut mit [COSMOS](https://github.com/CosmosOS/Cosmos) 3.0 (C# Open Source Managed Operating System, Generation 3).
 
 ## Voraussetzungen
@@ -33,7 +35,7 @@ Danach, und nach jeder Änderung am Code:
 
 ```sh
 cosmos build
-cosmos run --disk disk.img
+cosmos run --disk disk.img --nic e1000e
 ```
 
 `cosmos build` übersetzt den Kernel und legt `VibanOS.iso` und `VibanOS.elf` in `output-x64/` ab. `cosmos run` startet die ISO in QEMU und zeigt im Terminal die serielle Ausgabe des Kernels. Dort stehen auch Fehlermeldungen, wenn das System nicht hochkommt.
@@ -46,10 +48,12 @@ Zwei Stolpersteine von COSMOS 3.0.99:
 Wer in den Einstellungen die Auflösung umschalten will, startet mit der VMware-Grafik von QEMU:
 
 ```sh
-cosmos run --disk disk.img -- -vga vmware
+cosmos run --disk disk.img --nic e1000e -- -vga vmware
 ```
 
 Ohne den Zusatz läuft VibanOS auf dem Startbild des Bootloaders (1280 × 720). Das kann COSMOS 3.0.99 nicht umschalten, die Einstellungen zeigen dann nur diese eine Auflösung.
+
+`--nic e1000e` gibt der VM eine Netzwerkkarte (Intel e1000e) im eingebauten Netz von QEMU. VibanOS hat dort die feste Adresse 10.0.2.15, QEMU selbst ist das Gateway 10.0.2.2. `ifconfig` zeigt Karte und Adresse, `ping 10.0.2.2` schickt vier Echos an QEMU, Escape bricht ab. Ohne Netzwerkkarte bleibt der Treiber `net0` gestoppt, der Rest läuft wie gewohnt.
 
 VibanOS ist für x64 gedacht, die Projektdatei legt das fest. Die I/O-Ports für den Treiber `com1` gibt es nur dort.
 
@@ -104,6 +108,9 @@ VibanOS/
   Interrupts/      Interrupt-Verzeichnis, Signale
 docs/
   architektur.md   Aufbau, Zuordnung der Aufgaben, Regeln für COSMOS
+  befehle.md       Alle Shell-Befehle mit Beispielen
+  vorfuehrung.md   Ablauf der Präsentation
+  *.md             Eine Seite je Teilsystem (Liste in index.md), Vorlage in vorlage-thema.md
   design/          Designsheet mit allen Tokens
 tools/
   Preview/         Selbsttest und Bildschirmfotos ohne VM
@@ -144,7 +151,7 @@ Mehr dazu in [docs/architektur.md](docs/architektur.md). Für alles Sichtbare gi
 dotnet run --project tools/Preview
 ```
 
-Fährt den Kern und die Oberfläche ohne COSMOS hoch, prüft die Grundfunktionen und legt Bildschirmfotos in `preview/` ab. Das geht schnell und fängt Logikfehler ab. Vor einem Pull Request trotzdem mit `cosmos build` und `cosmos run` starten: Ob COSMOS den Code übersetzt und die Hardware mitspielt, zeigt nur die VM.
+Fährt den Kern und die Oberfläche ohne COSMOS hoch, prüft die Grundfunktionen und legt Bildschirmfotos in `preview/` ab. Das geht schnell und fängt Logikfehler ab. GitHub Actions führt den Selbsttest und `cosmos build` bei jedem Pull Request gegen `development` von selbst aus (`.github/workflows/check.yml`), die Bildschirmfotos liegen dann als Artefakt am Lauf. Vor einem Pull Request trotzdem mit `cosmos build` und `cosmos run` starten: Ob COSMOS den Code übersetzt und die Hardware mitspielt, zeigt nur die VM.
 
 ## Werkstatt: Branches per Klick bauen und starten
 
@@ -170,8 +177,8 @@ Was sie kann:
 
 So startet die Werkstatt QEMU:
 
-- macOS: das QEMU aus Homebrew direkt, mit denselben Einstellungen wie `cosmos run --disk disk.img`. Das Fenster lässt sich frei vergrößern, der Inhalt skaliert mit. Das mit COSMOS 3.0.99 gelieferte QEMU startet auf dem Mac nicht. Die Werkstatt gibt VibanOS die Größe des Bildschirms mit (`-fw_cfg name=opt/vibanos/screen,string=1470x923`, in Punkten die Fläche, die das Fenster von QEMU im Vollbild füllt: unter der Menüleiste, wenn der Bildschirm eine Kamera-Aussparung hat) und startet es im Vollbild mit der Grafik `virtio-vga` in genau so vielen Pixeln (`-vga none -device virtio-vga,xres=2940,yres=1846 -full-screen`). QEMU zeigt dann jedes Pixel 1:1, und VibanOS zeichnet auf einem Retina-Bildschirm alles in doppelter Auflösung, auch die Schrift. Meldet QEMU der Grafik trotzdem mehr Zeilen, als sein Fenster hat (auf MacBooks mit Aussparung 1848 statt 1846), zeigt VibanOS nur die passenden. Im Log steht nach dem Start, was gilt (`[VibanOS] Bildschirm des Rechners 1470x923, Auflösung 2940x1848, gezeigt 2940x1846, Faktor 2`), und danach je Sekunde, wie viele Bilder gezeichnet wurden und wie lange das langsamste brauchte. Verlässt man das Vollbild, verkleinert QEMU das Bild auf sein Fenster, dann ist es nicht mehr Pixel für Pixel scharf. Die Auflösung lässt sich so in VibanOS nicht umschalten. Ohne den Haken „Vollbild in voller Bildschirmauflösung“ in den Einstellungen der Werkstatt läuft es wie bisher mit `-vga vmware`: VibanOS nimmt die größte Auflösung im selben Seitenverhältnis, etwa 1440x900, und QEMU vergrößert sie im Vollbild (Cmd+F) ohne Glätten, umschaltbar im QEMU-Menü unter View > Zoom Interpolation.
-- Windows und Linux: `cosmos run --disk disk.img -- -vga vmware`.
+- macOS: das QEMU aus Homebrew direkt, mit denselben Einstellungen wie `cosmos run --disk disk.img --nic e1000e`. Das Fenster lässt sich frei vergrößern, der Inhalt skaliert mit. Das mit COSMOS 3.0.99 gelieferte QEMU startet auf dem Mac nicht. Die Werkstatt gibt VibanOS die Größe des Bildschirms mit (`-fw_cfg name=opt/vibanos/screen,string=1470x923`, in Punkten die Fläche, die das Fenster von QEMU im Vollbild füllt: unter der Menüleiste, wenn der Bildschirm eine Kamera-Aussparung hat) und startet es im Vollbild mit der Grafik `virtio-vga` in genau so vielen Pixeln (`-vga none -device virtio-vga,xres=2940,yres=1846 -full-screen`). QEMU zeigt dann jedes Pixel 1:1, und VibanOS zeichnet auf einem Retina-Bildschirm alles in doppelter Auflösung, auch die Schrift. Meldet QEMU der Grafik trotzdem mehr Zeilen, als sein Fenster hat (auf MacBooks mit Aussparung 1848 statt 1846), zeigt VibanOS nur die passenden. Im Log steht nach dem Start, was gilt (`[VibanOS] Bildschirm des Rechners 1470x923, Auflösung 2940x1848, gezeigt 2940x1846, Faktor 2`), und danach je Sekunde, wie viele Bilder gezeichnet wurden und wie lange das langsamste brauchte. Verlässt man das Vollbild, verkleinert QEMU das Bild auf sein Fenster, dann ist es nicht mehr Pixel für Pixel scharf. Die Auflösung lässt sich so in VibanOS nicht umschalten. Ohne den Haken „Vollbild in voller Bildschirmauflösung“ in den Einstellungen der Werkstatt läuft es wie bisher mit `-vga vmware`: VibanOS nimmt die größte Auflösung im selben Seitenverhältnis, etwa 1440x900, und QEMU vergrößert sie im Vollbild (Cmd+F) ohne Glätten, umschaltbar im QEMU-Menü unter View > Zoom Interpolation.
+- Windows und Linux: `cosmos run --disk disk.img --nic e1000e -- -vga vmware`.
 
 Auch hier gilt: Der Klon muss in einem Pfad ohne Leerzeichen liegen, sonst meldet die Werkstatt das vor dem Bau.
 

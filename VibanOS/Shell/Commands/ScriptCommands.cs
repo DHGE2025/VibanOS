@@ -2,6 +2,7 @@ using System.Collections.Generic;
 using System.IO;
 using VibanOS.Core;
 using VibanOS.FileSystem;
+using VibanOS.Interrupts;
 using VibanOS.Users;
 
 namespace VibanOS.Cli.Commands
@@ -334,7 +335,7 @@ namespace VibanOS.Cli.Commands
         {
             long ms;
             if (args.Length != 1 || !Parse(args[0], out ms)) { shell.Error("Aufruf: " + Usage + ", höchstens " + MaxSeconds + " Sekunden."); return; }
-            if (ms > 0) shell.Start(new SleepJob(Shell.Clock() + ms));
+            if (ms > 0) shell.Start(new SleepJob(ms));
         }
 
         // Sekunden mit bis zu drei Nachkommastellen ("2", "0.5") in Millisekunden. Ohne Ländereinstellung: immer mit Punkt.
@@ -352,12 +353,20 @@ namespace VibanOS.Cli.Commands
         }
     }
 
-    /// <summary>sleep: wartet, ohne die Kernel-Schleife anzuhalten. Jeder Durchlauf schaut nur auf die Uhr.</summary>
+    /// <summary>
+    /// sleep: wartet, ohne die Kernel-Schleife anzuhalten. Gezählt wird am Timer-Interrupt (VIB-14), aufgerundet auf ganze
+    /// Interrupts und ab InterruptManager.Now, damit verschluckte Interrupts nicht in die Wartezeit fallen. Ohne Timer schaut
+    /// jeder Durchlauf auf die Uhr.
+    /// </summary>
     public class SleepJob : Job
     {
-        private readonly long until;
+        private readonly bool timer = OS.Interrupts.TimerRunning;
+        private readonly long until; // in Ticks des Timers, ohne Timer in Millisekunden von Shell.Clock
 
-        public SleepJob(long until) { this.until = until; }
+        public SleepJob(long ms)
+        {
+            until = timer ? OS.Interrupts.Now + (ms + InterruptManager.TimerPeriodMs - 1) / InterruptManager.TimerPeriodMs : Shell.Clock() + ms;
+        }
 
         public override string Name { get { return "sleep"; } }
 
@@ -365,12 +374,12 @@ namespace VibanOS.Cli.Commands
         {
             get
             {
-                long left = until - Shell.Clock();
+                long left = timer ? (until - OS.Interrupts.Now) * InterruptManager.TimerPeriodMs : until - Shell.Clock();
                 return "sleep: noch " + (left <= 0 ? 0 : (left + 999) / 1000) + " s, Escape bricht ab";
             }
         }
 
-        public override bool Step(Shell shell) { return Shell.Clock() >= until; }
+        public override bool Step(Shell shell) { return timer ? OS.Interrupts.TimerTicks >= until : Shell.Clock() >= until; }
     }
 
     public class SetCommand : Command
