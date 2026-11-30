@@ -244,6 +244,7 @@ namespace VibanOS.Gui
             if (!Vfs.CanAccess(OS.Users.Current, path, Access.Write)) { message = "Zugriff verweigert: " + folder; return; }
             try { Directory.CreateDirectory(path); }
             catch (Exception e) { message = "Ordner ließ sich nicht anlegen: " + e.Message; return; }
+            FileModes.Created(path, true);
             Reload();
             ReadSpace();
             for (int i = 0; i < entries.Count; i++)
@@ -312,6 +313,7 @@ namespace VibanOS.Gui
             {
                 if (entries[selected].Folder) Directory.Move(from, to);
                 else File.Move(from, to);
+                FileModes.Moved(from, to);
             }
             catch (Exception e) { editName = null; message = "Umbenennen ging nicht: " + e.Message; Reload(); return false; }
             editName = null;
@@ -355,6 +357,7 @@ namespace VibanOS.Gui
                 else if (!Directory.Exists(path)) message = "Nicht gefunden: " + path;
                 else if (!Empty(path)) message = "Ordner ist nicht leer: " + entries[selected].Name;
                 else Directory.Delete(path);
+                if (message == "") FileModes.Forget(path);
             }
             catch (Exception e) { message = "Löschen ging nicht: " + e.Message; }
             Reload();

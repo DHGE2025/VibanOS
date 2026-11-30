@@ -83,7 +83,7 @@ namespace VibanOS.Processes
             else if (signal == Signal.Term)
             {
                 State = ProcessState.Terminated;
-                OS.Memory.FreeAll(Id);
+                OS.Processes.Release(Id);
             }
         }
 

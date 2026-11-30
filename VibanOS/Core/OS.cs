@@ -4,6 +4,7 @@ using VibanOS.FileSystem;
 using VibanOS.Interrupts;
 using VibanOS.Memory;
 using VibanOS.Processes;
+using VibanOS.Sync;
 using VibanOS.Syscalls;
 using VibanOS.Users;
 
@@ -23,6 +24,7 @@ namespace VibanOS.Core
         public static UserManager Users;
         public static DriverManager Drivers;
         public static InterruptManager Interrupts;
+        public static LockTable Locks;
         public static Shell Shell;
 
         /// <summary>Zählt die Durchläufe der Kernel-Schleife (Timer-Ticks).</summary>
@@ -35,10 +37,15 @@ namespace VibanOS.Core
         public static void Boot()
         {
             Interrupts = new InterruptManager();
+            Interrupts.StartTimer();
             Memory = new MemoryManager();
             Processes = new ProcessManager();
+            Locks = new LockTable();
+            Locks.Resources.Add(new Resource("drucker", 1));
+            Locks.Resources.Add(new Resource("datei", 1));
             Users = new UserManager();
             Users.Load();
+            FileModes.Load();
             SyscallTable.RegisterDefaults();
             Shell = new Shell();
             CommandList.RegisterAll(Shell);
@@ -61,7 +68,7 @@ namespace VibanOS.Core
         public static bool Tick()
         {
             Ticks++;
-            Interrupts.Raise(InterruptManager.Timer);
+            if (!Interrupts.TimerRunning) Interrupts.Raise(InterruptManager.Timer);
             Shell.Tick();
             return Processes.Tick();
         }

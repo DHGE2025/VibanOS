@@ -17,6 +17,15 @@ namespace VibanOS.Processes
         /// </summary>
         public const int MaxProcesses = 64;
 
+        /// <summary>
+        /// Zeitscheibe in Timer-Interrupts (VIB-14), 0: aus. Ist sie an, kehrt Yield sofort zurück, bis der Prozess so
+        /// viele Interrupts lang an der CPU war, erst dann ist der Nächste dran. Mitten im Code unterbrochen wird er nie.
+        /// </summary>
+        public int Slice;
+
+        /// <summary>Längste Zeitscheibe: So lange steht die Oberfläche höchstens, während ein Prozess rechnet.</summary>
+        public const int MaxSlice = 10;
+
         /// <summary>Der Prozess, der gerade die CPU hat. null bedeutet: Kernel bzw. Shell.</summary>
         public Process Current;
 
@@ -24,6 +33,7 @@ namespace VibanOS.Processes
         // Mit kill entfernte Prozesse, deren Programm noch mitten im Lauf wartet. Tick baut ihren Stack ab.
         private readonly List<Process> dying = new List<Process>();
         private int nextId = 1;
+        private long sliceStart; // Stand des Timers, als der laufende Prozess die CPU bekam
 
         /// <summary>
         /// Nimmt einen Prozess auf und gibt ihm eine erste Speicherseite. null: Der Speicher ist voll, oder die
@@ -62,7 +72,8 @@ namespace VibanOS.Processes
             Process p = Get(id);
             if (p == null) return false;
             p.State = ProcessState.Terminated;
-            OS.Memory.FreeAll(id);
+            p.Mailbox.Close();
+            Release(id);
             All.RemoveAt(IndexOf(id));
             if (p.Context != null) dying.Add(p);
             OS.Changed = true;
@@ -79,6 +90,9 @@ namespace VibanOS.Processes
         {
             Process p = Current;
             if (p == null) return;
+            // Nur mit echtem Timer: Ohne ihn liefe die Uhr nicht weiter, solange der Prozess rechnet, und er gäbe nie ab.
+            if (Slice > 0 && OS.Interrupts.TimerRunning && p.State == ProcessState.Running && !p.Stopped
+                && OS.Interrupts.TimerTicks - sliceStart < Slice) return;
             if (p.State != ProcessState.Terminated) p.Context.SwitchToKernel();
             if (p.State == ProcessState.Terminated) p.Context.Unwind();
         }
@@ -129,11 +143,12 @@ namespace VibanOS.Processes
 
             Current = next;
             next.State = ProcessState.Running;
+            sliceStart = OS.Interrupts.Now;
             if (!next.Passive) Context.SwitchTo(next);
             Current = null;
             next.Steps++;
             if (next.State == ProcessState.Running) next.State = ProcessState.Ready;
-            if (next.State == ProcessState.Terminated) OS.Memory.FreeAll(next.Id);
+            if (next.State == ProcessState.Terminated) Release(next.Id);
             return !next.Passive;
         }
 
@@ -151,11 +166,19 @@ namespace VibanOS.Processes
 
         private void Reap(Process p)
         {
+            p.Mailbox.Close();
             if (p.Context == null) return;
             Current = p; // Solange er abbaut, hat er die CPU. Wartet sein Aufräumcode noch einmal, bleibt er dort stehen.
             Context.SwitchTo(p);
             Current = null;
-            OS.Memory.FreeAll(p.Id); // Was sein Aufräumcode noch angefordert hat, gäbe sonst niemand mehr frei.
+            Release(p.Id); // Was sein Aufräumcode noch angefordert hat, gäbe sonst niemand mehr frei.
+        }
+
+        /// <summary>Gibt frei, was ein beendeter Prozess hält: Speicher, Sperren, Betriebsmittel, Plätze in Warteschlangen.</summary>
+        internal void Release(int id)
+        {
+            OS.Memory.FreeAll(id);
+            OS.Locks.ReleaseAll(id);
         }
     }
 }
