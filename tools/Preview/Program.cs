@@ -32,6 +32,11 @@ namespace VibanOS.Platform
 
         public static void Shutdown() { ShutdownCalled = true; }
         public static void Reboot() { }
+
+        // Den Timer-Interrupt gibt es hier nicht: FireTimer spielt ihn, so oft die Prüfung will.
+        private static Action timer;
+        public static bool StartTimer(Action tick, int ms) { timer = tick; return true; }
+        public static void FireTimer(int times) { for (int i = 0; i < times; i++) timer(); }
         public static byte In(int port)
         {
             if (port == 0x511) return FwCfgFiles == null ? (byte)0xFF : fwCfgPos < fwCfgData.Length ? fwCfgData[fwCfgPos++] : (byte)0;
@@ -177,6 +182,9 @@ namespace VibanOS.Preview
             Directory.SetCurrentDirectory(temp);
             Vfs.Init("mnt/");
             Fonts.Load();
+            // Die Uhr, an der der Timer verschluckte Interrupts nachzählt, steht still, bis eine Prüfung sie stellt (VIB-14).
+            timerClock = BootClock;
+            InterruptManager.Clock = () => timerClock;
             OS.Boot();
             screen = new Surface(T.Size.ScreenWidth, T.Size.ScreenHeight);
             desktop = new Desktop(T.Size.ScreenWidth, T.Size.ScreenHeight);
@@ -2002,6 +2010,7 @@ namespace VibanOS.Preview
             DesignSheet(output);
             Pieces();
             Contexts();
+            Interrupts();
             IpcChecks(output);
 
             Directory.SetCurrentDirectory(output);
@@ -2450,6 +2459,116 @@ namespace VibanOS.Preview
             Check(idle && OS.Tick() && worker.Steps == 1, "Tick meldet, ob ein Prozess an der CPU war");
             OS.Processes.Kill(worker.Id);
             OS.Processes.Kill(app.Id);
+            OS.Tick();
+            foreach (Process p in OS.Processes.All) p.Stopped = false;
+        }
+
+        private const long BootClock = 5000; // Stand der Uhr beim Start, nicht 0: Der Timer muss von dort an rechnen
+        private static long timerClock;
+
+        // Interrupts (VIB-14): echter Timer, uptime, sleep, Signale, Zeitscheiben.
+        private static void Interrupts()
+        {
+            long start = OS.Interrupts.TimerTicks, came = OS.Interrupts.TimerInterrupts;
+            for (int i = 0; i < 20; i++) OS.Tick();
+            bool still = OS.Interrupts.TimerTicks == start && OS.Interrupts.TimerInterrupts == came;
+            Platform.Hardware.FireTimer(5);
+            Check(OS.Interrupts.TimerRunning && still && OS.Interrupts.TimerTicks == start + 5, "Den Timer zählt der Interrupt, nicht die Kernel-Schleife");
+            OS.Shell.Execute("interrupts");
+            Check(Shown("IRQ0  Timer     " + Text.Pad(OS.Interrupts.TimerInterrupts.ToString(), 10) + "Timer-Interrupt, alle 10 ms"), "interrupts zeigt Zähler und Quelle");
+            Platform.Hardware.FireTimer((int)(372300 - OS.Interrupts.TimerTicks));
+            OS.Shell.Execute("uptime");
+            Check(Last().Text == "Läuft seit 1:02:03, 372300 Ticks je 10 ms, davon 0 für verschluckte Timer-Interrupts nachgezählt.",
+                "uptime rechnet die Ticks in Stunden, Minuten und Sekunden um");
+            // QEMU verschluckt Interrupts, wenn der Gast nicht nachkommt: Eine Sekunde lang kam keiner, dann einer.
+            long fired = OS.Interrupts.TimerInterrupts;
+            timerClock = BootClock + (OS.Interrupts.TimerTicks + 100) * InterruptManager.TimerPeriodMs;
+            Platform.Hardware.FireTimer(1);
+            OS.Shell.Execute("uptime");
+            Check(OS.Interrupts.TimerInterrupts == fired + 1
+                && Last().Text == "Läuft seit 1:02:04, 372400 Ticks je 10 ms, davon 99 für verschluckte Timer-Interrupts nachgezählt.",
+                "Verschluckte Timer-Interrupts zählt der Handler an der Uhr der CPU nach, uptime geht nicht nach");
+            Platform.Hardware.FireTimer(5);
+            Check(OS.Interrupts.TimerTicks == 372401 && OS.Interrupts.TimerInterrupts == fired + 6,
+                "Kommen verschluckte Interrupts im Schwall nach, läuft die Uhr höchstens einen Tick vor");
+            // Eine Sekunde lang kam wieder keiner: sleep wartet trotzdem ab jetzt, nicht ab dem letzten Interrupt.
+            timerClock += 100 * InterruptManager.TimerPeriodMs;
+            OS.Shell.Execute("sleep 25");
+            bool counted = OS.Shell.Prompt == "sleep: noch 30 ms, Escape bricht ab";
+            Platform.Hardware.FireTimer(1);
+            OS.Tick();
+            Check(counted && OS.Shell.Busy, "sleep zählt ab der Uhr, auch wenn Interrupts verschluckt sind");
+            OS.Shell.Cancel();
+            timerClock = BootClock; // Ab hier steht die Uhr wieder: Jeder Interrupt zählt einen Tick.
+
+            // sleep wartet auf den Timer, nicht auf Durchläufe der Kernel-Schleife.
+            OS.Shell.Execute("sleep 25");
+            Check(OS.Shell.Busy && OS.Shell.Prompt == "sleep: noch 30 ms, Escape bricht ab", "sleep rundet auf ganze Timer-Interrupts auf");
+            for (int i = 0; i < 50; i++) OS.Tick();
+            Platform.Hardware.FireTimer(2);
+            OS.Tick();
+            bool waiting = OS.Shell.Busy && OS.Shell.Prompt == "sleep: noch 10 ms, Escape bricht ab";
+            Platform.Hardware.FireTimer(1);
+            OS.Tick();
+            Check(waiting && !OS.Shell.Busy, "sleep endet nach genau so vielen Timer-Interrupts");
+            OS.Shell.Execute("sleep 1000");
+            OS.Shell.Cancel();
+            Check(!OS.Shell.Busy, "Escape bricht sleep ab");
+            OS.Shell.Execute("sleep bald");
+            Check(Last().Style == LineStyle.Error && Last().Text.StartsWith("Aufruf: sleep <ms>") && !OS.Shell.Busy, "sleep nennt den Aufruf");
+
+            // Signale: Der eigene Handler des Zählers fängt USR1, die anderen haben ihre Standardwirkung.
+            OS.Shell.Execute("start counter");
+            Process counter = OS.Processes.All[OS.Processes.All.Count - 1];
+            Until(() => counter.Output == "Zähler 5");
+            int steps = counter.Steps;
+            OS.Shell.Execute("signal " + counter.Id + " USR1");
+            Until(() => counter.Steps == steps + 1);
+            Check(counter.Output == "Zähler 1" && counter.State == ProcessState.Ready, "Ein Signal löst den Handler des Prozesses aus");
+            OS.Shell.Execute("signal " + counter.Id + " stop");
+            steps = counter.Steps;
+            for (int i = 0; i < 50; i++) OS.Tick();
+            Check(counter.Stopped && counter.Steps == steps && Last().Text == "SIGSTOP an Prozess " + counter.Id + " (counter), er ist jetzt angehalten.",
+                "signal STOP hält einen Prozess an");
+            OS.Shell.Execute("signal " + counter.Id + " SIGCONT");
+            Until(() => counter.Steps == steps + 1);
+            Check(!counter.Stopped && counter.Output == "Zähler 2", "signal CONT lässt ihn weiterlaufen");
+            OS.Shell.Execute("signal " + counter.Id + " 15");
+            OS.Tick();
+            Check(counter.State == ProcessState.Terminated && counter.Context == null && Last().Text.EndsWith("er ist jetzt beendet."), "signal 15 beendet ihn");
+            OS.Shell.Execute("signal " + counter.Id + " TERM");
+            Check(Last().Style == LineStyle.Error && Last().Text == "Prozess " + counter.Id + " ist beendet.", "signal meldet, wenn der Prozess beendet ist");
+            OS.Shell.Execute("signal " + counter.Id + " HUP");
+            Check(Last().Style == LineStyle.Error && Last().Text.StartsWith("Unbekanntes Signal: HUP"), "signal kennt nur seine vier Signale");
+            OS.Shell.Execute("signal " + counter.Id);
+            Check(Last().Text == "Aufruf: signal <pid> TERM|STOP|CONT|USR1", "signal ohne Signal nennt den Aufruf");
+            OS.Processes.Kill(counter.Id);
+
+            // Zeitscheiben: Der Prozess läuft über Yield hinweg weiter, bis so viele Timer-Interrupts vergangen sind.
+            OS.Shell.Execute("slice");
+            Check(Last().Text.StartsWith("Keine Zeitscheibe"), "Ohne Einstellung gibt es keine Zeitscheibe");
+            // Die übrigen Prozesse ruhen: Die Attrappe zählt den Timer nur, wenn die Prüfung ihn auslöst.
+            foreach (Process p in OS.Processes.All) p.Stopped = true;
+            OS.Shell.Execute("slice 3");
+            Check(OS.Processes.Slice == 3 && Last().Text.StartsWith("Zeitscheibe 3 Timer-Interrupts (30 ms)"), "slice stellt die Zeitscheibe ein");
+            // Vorher verschluckte Interrupts zählen nicht in die erste Zeitscheibe, danach geht die Uhr mit dem Timer.
+            timerClock = BootClock + (OS.Interrupts.TimerTicks + 100) * InterruptManager.TimerPeriodMs;
+            int rounds = 0;
+            Script worker = Spawn(p => { while (true) { rounds++; timerClock += InterruptManager.TimerPeriodMs; Platform.Hardware.FireTimer(1); p.Pause(); } });
+            Until(() => worker.Steps == 2);
+            Check(rounds == 6, "Mit Zeitscheibe läuft ein Prozess so viele Timer-Interrupts lang, wie sie dauert");
+            Script sleeper = Spawn(p => { OS.Processes.Block(p); p.Output = "geweckt"; });
+            Until(() => sleeper.Steps == 1);
+            Check(sleeper.State == ProcessState.Blocked && sleeper.Output == "", "Wer blockiert, gibt die CPU auch mitten in der Zeitscheibe ab");
+            OS.Processes.Kill(sleeper.Id);
+            OS.Shell.Execute("slice 11");
+            Check(Last().Style == LineStyle.Error && OS.Processes.Slice == 3, "slice lehnt zu lange Zeitscheiben ab");
+            OS.Shell.Execute("slice 0");
+            int before = rounds;
+            steps = worker.Steps;
+            Until(() => worker.Steps == steps + 2);
+            Check(OS.Processes.Slice == 0 && rounds == before + 2, "slice 0 schaltet die Zeitscheibe ab");
+            OS.Processes.Kill(worker.Id);
             OS.Tick();
             foreach (Process p in OS.Processes.All) p.Stopped = false;
         }

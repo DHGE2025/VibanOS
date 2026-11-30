@@ -93,6 +93,12 @@ namespace VibanOS.Cli
             shell.Register(new SendCommand());
             shell.Register(new SyscallsCommand());
             shell.Register(new InterruptsCommand());
+            
+            // Interrupts (VIB-14)
+            shell.Register(new UptimeCommand());
+            shell.Register(new SleepCommand());
+            shell.Register(new SignalCommand());
+            shell.Register(new SliceCommand());
 
             // Skripte (VIB-28)
             shell.Register(new ShCommand());
