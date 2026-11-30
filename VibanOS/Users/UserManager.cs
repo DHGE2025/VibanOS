@@ -97,6 +97,7 @@ namespace VibanOS.Users
                 if (Vfs.Available && !Directory.Exists(u.HomeDirectory)) Directory.CreateDirectory(u.HomeDirectory);
             }
             catch (Exception) { }
+            FileModes.Home(u);
             if (password != "") SetPassword(u, password);
             else Save();
             return u;
@@ -406,7 +407,7 @@ namespace VibanOS.Users
         /// Platte), bleibt die bisherige Datei unversehrt. Eine leere Nutzerdatei hieße beim nächsten
         /// Start Ersteinrichtung, also root ohne Passwort.
         /// </summary>
-        private static bool WriteSafely(string path, string text)
+        internal static bool WriteSafely(string path, string text)
         {
             try
             {
