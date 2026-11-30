@@ -34,6 +34,13 @@ namespace VibanOS.Cli
             shell.Register(new DfCommand());
             shell.Register(new FormatCommand());
 
+            // Filter für Pipes und Umleitung (VIB-24)
+            shell.Register(new GrepCommand());
+            shell.Register(new WcCommand());
+            shell.Register(new HeadCommand());
+            shell.Register(new TailCommand());
+            shell.Register(new SortCommand());
+
             // Prozesse (VIB-3)
             shell.Register(new PsCommand());
             shell.Register(new StartCommand());
