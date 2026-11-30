@@ -64,6 +64,7 @@ namespace VibanOS.Design
             public const uint CursorEdge = 0xFFFFFFFF;
             public const uint SnapAlpha = 0x40;          // Vorschau beim Andocken: Akzent mit dieser Deckkraft (0–255)
             public const uint RippleAlpha = 0x70;        // Kreis um einen Klick der Vorführung: Akzent, blendet von hier aus aus
+            public const uint TintAlpha = 0x33;          // Statusfarbe als Fläche: Statusanzeige und Leuchten in der App Philosophen
         }
 
         /// <summary>Abstände im 4-px-Raster.</summary>

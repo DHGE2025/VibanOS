@@ -3962,6 +3962,7 @@ namespace VibanOS.Preview
             for (int i = 0; i < DiningTable.Seats; i++) everyone &= table.Seated[i].Meals > 0;
             Check(everyone, "Jeder Philosoph kommt zum Essen");
             Shot(output, "philosophen");
+            Check(win.ExplanationLines <= 2, "Die Erklärung unter dem Tisch passt in zwei Zeilen (philosophen)");
 
             ClickTarget(win, PhilosophersWindow.DeadlockButton);
             Play(3000);
@@ -3970,6 +3971,7 @@ namespace VibanOS.Preview
             OS.Shell.Execute("deadlock check");
             Check(Shown("Deadlock zwischen 5 Prozessen:"), "deadlock check im Terminal findet denselben Deadlock");
             Shot(output, "philosophen-deadlock");
+            Check(win.ExplanationLines <= 2, "Die Erklärung unter dem Tisch passt in zwei Zeilen (philosophen-deadlock)");
 
             int meals = table.Meals;
             ClickTarget(win, PhilosophersWindow.ResolveButton);
@@ -3992,6 +3994,7 @@ namespace VibanOS.Preview
                     {
                         refused = true;
                         Shot(output, "philosophen-banker");
+            Check(win.ExplanationLines <= 2, "Die Erklärung unter dem Tisch passt in zwei Zeilen (philosophen-banker)");
                     }
             }
             Check(!deadlocked && refused && table.Meals > meals,

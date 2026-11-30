@@ -9,21 +9,26 @@ using T = VibanOS.Design.Tokens;
 namespace VibanOS.Gui
 {
     /// <summary>
-    /// Die App Philosophen (VIB-41): fünf Philosophen an einem Tisch, jeder ein eigener Prozess, die Gabeln Betriebsmittel
-    /// aus OS.Locks. Man sieht, wer denkt, wer wartet und wer isst, und welche Gabel wo liegt. Unten lässt sich ein Deadlock
-    /// erzwingen und auflösen und der Banker-Algorithmus einschalten. Die Logik steht in Sync/Philosophers.cs.
+    /// Die App Philosophen (VIB-41): fünf Philosophen an einem runden Tisch, jeder ein eigener Prozess, die Gabeln
+    /// Betriebsmittel aus OS.Locks. Links die Bühne mit dem Tisch: wer denkt, wer wartet, wer isst und wo jede Gabel liegt.
+    /// Rechts die Philosophen als Liste, darunter der Schalter für den Banker-Algorithmus und die Knöpfe, mit denen sich ein
+    /// Deadlock erzwingen und auflösen lässt. Die Logik steht in Sync/Philosophers.cs.
     /// </summary>
     public class PhilosophersWindow : Window
     {
-        private const int StartWidth = 720, StartHeight = 480;
+        private const int StartWidth = 760, StartHeight = 480;
+        private const int SideWidth = 248;  // Seitenleiste mit Liste, Schalter und Knöpfen
+        private const int RowHeight = 44;   // eine Zeile der Liste: Name und Zustand
+        private const int Badge = 28;       // Platz in der Liste, klein
 
         /// <summary>Namen der Knöpfe für Target und die Vorführung.</summary>
         public const string DeadlockButton = "deadlock", ResolveButton = "aufloesen", BankerToggle = "banker";
         private const string DeadlockLabel = "Deadlock erzwingen", ResolveLabel = "Auflösen", BankerLabel = "Banker-Algorithmus";
+        private const string BankerHint = "verhindert den Deadlock";
 
-        // Winkel in Grad: Platz 0 oben, dann im Uhrzeigersinn je ein Fünftel. Eine Gabel liegt zwischen zwei Plätzen, eine
-        // gehaltene neben dem Teller ihres Philosophen.
-        private const int Step = 360 / DiningTable.Seats, HeldOffset = 14;
+        // Winkel in Grad: Platz 0 oben, dann im Uhrzeigersinn je ein Fünftel. Eine freie Gabel liegt zwischen zwei Tellern,
+        // eine gehaltene neben dem Teller ihres Philosophen.
+        private const int Step = 360 / DiningTable.Seats, HeldOffset = 20;
 
         private readonly DiningTable table = new DiningTable();
         private List<WaitEdge> cycle = new List<WaitEdge>();
@@ -35,8 +40,8 @@ namespace VibanOS.Gui
         private readonly long[] movedAt = new long[DiningTable.Seats];
         private bool placed;
 
-        // Maße des Tischs aus dem letzten Layout: Mitte, halbe Breite und Höhe.
-        private int cx, cy, halfW, halfH;
+        // Tisch aus dem letzten Layout: Mitte, Radius des Tischs, der Teller und der Plätze.
+        private int cx, cy, radius, plateRing, seatRing;
 
         public PhilosophersWindow()
         {
@@ -48,6 +53,9 @@ namespace VibanOS.Gui
 
         /// <summary>Der Tisch mit den Prozessen, für den Selbsttest.</summary>
         public DiningTable Table { get { return table; } }
+
+        /// <summary>So viele Zeilen brauchte die Erklärung unter dem Tisch zuletzt. Es passen zwei.</summary>
+        public int ExplanationLines;
 
         /// <summary>Der zuletzt gefundene Deadlock unter den Philosophen, leer: keiner.</summary>
         public List<WaitEdge> Cycle { get { return cycle; } }
@@ -102,7 +110,7 @@ namespace VibanOS.Gui
             return h;
         }
 
-        // Wohin die Gabel gehört: zwischen die Plätze oder neben den Teller dessen, der sie hält.
+        // Wohin die Gabel gehört: zwischen die Teller oder neben den Teller dessen, der sie hält.
         private int ForkAngle(int fork)
         {
             int seat = SeatAngle(fork), holder = table.Holder(fork);
@@ -123,73 +131,61 @@ namespace VibanOS.Gui
             return fromAngle[fork] + (int)((toAngle[fork] - fromAngle[fork]) * e);
         }
 
-        // Punkt auf dem Rand des Tischs, um by nach außen (negativ: nach innen) verschoben. Der Tisch ist ein Oval aus einem
-        // Rechteck mit Halbkreisen an den Enden. Grad zählen hier als Anteil am Umfang, nicht als Winkel, damit die Plätze
-        // gleich weit auseinander sitzen. -90 ist oben in der Mitte. side: Der Punkt liegt am runden Ende, eher seitlich.
-        // Ein paar Kommazahlen je Bild, nicht je Pixel.
-        private void Around(int degrees, int by, out int px, out int py, out bool side)
+        // Punkt im Abstand r von der Tischmitte in Richtung des Winkels. Ein paar Kommazahlen je Bild, nicht je Pixel.
+        private void Point(double degrees, double r, out int px, out int py)
         {
-            double r = halfH, half = halfW - halfH, arc = Math.PI * r;
-            double d = ((degrees + 90) % 360 + 360) % 360 * (4 * half + 2 * arc) / 360;
-            double x, y, nx = 0, ny;
-            if (d < half) { x = d; y = -r; ny = -1; }                                   // oben, rechte Hälfte
-            else if ((d -= half) < arc) { nx = Math.Sin(d / r); ny = -Math.Cos(d / r); x = half + r * nx; y = r * ny; }
-            else if ((d -= arc) < 2 * half) { x = half - d; y = r; ny = 1; }           // unten
-            else if ((d -= 2 * half) < arc) { nx = -Math.Sin(d / r); ny = Math.Cos(d / r); x = -half + r * nx; y = r * ny; }
-            else { x = d - arc - half; y = -r; ny = -1; }                               // oben, linke Hälfte
-            px = cx + (int)Math.Round(x + by * nx);
-            py = cy + (int)Math.Round(y + by * ny);
-            side = Math.Abs(nx) > Math.Abs(ny);
+            double a = degrees * Math.PI / 180;
+            px = cx + (int)Math.Round(r * Math.Cos(a));
+            py = cy + (int)Math.Round(r * Math.Sin(a));
         }
 
-        private void Around(int degrees, int by, out int px, out int py)
+        // ---- Aufteilung ----
+
+        // Die Bühne links neben der Seitenleiste.
+        private static void Stage(int x, int y, int w, int h, out int sx, out int sy, out int sw, out int sh)
         {
-            bool side;
-            Around(degrees, by, out px, out py, out side);
+            sx = x + T.Space.L;
+            sy = y + T.Space.L;
+            sw = w - 3 * T.Space.L - SideWidth;
+            sh = h - 2 * T.Space.L;
         }
 
-        // ---- Aufteilung des Fensters ----
+        private static int ExplainHeight { get { return 2 * Fonts.Body.LineHeight; } }
 
-        private int BarHeight { get { return T.Size.Field + 2 * T.Space.M; } }
-        private int StatusHeight { get { return 2 * Fonts.Body.LineHeight + T.Space.M; } }
-        private static int LabelHeight { get { return Fonts.Strong.LineHeight + Fonts.Body.LineHeight; } }
-
-        // Tisch in der Fläche über Status und Leiste. Oben sitzt einer mit seinem Namen darüber, unten zwei mit den Namen
-        // daneben, seitlich bleibt Platz für die Namen.
-        private void Layout(int x, int y, int w, int h)
+        // Der Tisch füllt die Bühne zwischen Statusanzeige oben und Erklärung unten, rundherum die Plätze.
+        private void Layout(int sx, int sy, int sw, int sh)
         {
-            int area = h - BarHeight - StatusHeight;
-            int above = T.Size.Seat + T.Space.S + LabelHeight + T.Space.S, below = T.Size.Seat + T.Space.S;
-            halfH = (area - 2 * T.Space.L - above - below) / 2;
-            if (halfH < T.Size.Plate) halfH = T.Size.Plate;
-            halfW = Math.Min(halfH * 5 / 2, w / 2 - T.Size.Seat - T.Space.S - LabelWidth - T.Space.L);
-            if (halfW < halfH) halfW = halfH;
-            cx = x + w / 2;
-            cy = y + T.Space.L + above + halfH;
+            int top = sy + T.Space.M + T.Size.Row + T.Space.M, bottom = sy + sh - T.Space.M - ExplainHeight - T.Space.M;
+            int reach = Math.Min(sw - 2 * T.Space.L, bottom - top) / 2; // von der Mitte bis zum äußeren Rand der Plätze
+            radius = Math.Max(reach - T.Size.Seat - T.Space.S, T.Size.Plate * 2);
+            plateRing = radius - T.Space.M - T.Size.Plate / 2;
+            seatRing = radius + T.Space.S + T.Size.Seat / 2;
+            cx = sx + sw / 2;
+            cy = top + (bottom - top) / 2;
         }
 
-        // Platz für eine Beschriftung neben den seitlichen Plätzen.
-        private static int LabelWidth { get { return Fonts.Body.Measure("wartet auf Gabel 5"); } }
+        private static int GroupHeight { get { return 2 * T.Space.M + 2 * Fonts.Body.LineHeight; } }
 
-        // Knöpfe der Leiste unten in Bildschirmkoordinaten.
+        private int GroupY { get { return Y + Height - T.Space.L - 2 * T.Size.Field - T.Space.S - T.Space.M - GroupHeight; } }
+
+        // Schalter und Knöpfe unten in der Seitenleiste, in Bildschirmkoordinaten.
         private bool Rect(string name, out int bx, out int by, out int bw, out int bh)
         {
-            int top = Y + Height - BarHeight + T.Space.M;
+            int left = X + Width - T.Space.L - SideWidth, bottom = Y + Height - T.Space.L;
+            bx = left;
+            bw = SideWidth;
             bh = T.Size.Field;
-            by = top;
-            int left = X + T.Space.L;
-            int deadlockW = Fonts.Body.Measure(DeadlockLabel) + 2 * T.Space.M;
-            if (name == DeadlockButton) { bx = left; bw = deadlockW; return true; }
-            if (name == ResolveButton) { bx = left + deadlockW + T.Space.S; bw = Fonts.Body.Measure(ResolveLabel) + 2 * T.Space.M; return true; }
+            by = 0;
+            if (name == ResolveButton) { by = bottom - bh; return true; }
+            if (name == DeadlockButton) { by = bottom - 2 * bh - T.Space.S; return true; }
             if (name == BankerToggle)
             {
                 bw = T.Size.ToggleWidth;
                 bh = T.Size.ToggleHeight;
-                bx = X + Width - T.Space.L - bw;
-                by = top + (T.Size.Field - bh) / 2;
+                bx = left + SideWidth - T.Space.M - bw;
+                by = GroupY + (GroupHeight - bh) / 2;
                 return true;
             }
-            bx = bw = 0;
             return false;
         }
 
@@ -218,38 +214,7 @@ namespace VibanOS.Gui
             OS.Changed = true;
         }
 
-        // ---- Zeichnen ----
-
-        protected override void DrawContent(Surface s, int x, int y, int w, int h)
-        {
-            Layout(x, y, w, h);
-            DrawLegend(s, x + T.Space.L, y + T.Space.L);
-
-            s.FillRoundRect(cx - halfW, cy - halfH, 2 * halfW, 2 * halfH, halfH, T.Color.Raised);
-            s.StrokeRoundRect(cx - halfW, cy - halfH, 2 * halfW, 2 * halfH, halfH, T.Color.Border);
-            int ring = -(T.Size.Plate / 2 + T.Space.S); // Teller und Gabeln liegen so weit innen
-            int px, py;
-            for (int i = 0; i < DiningTable.Seats; i++)
-            {
-                Around(SeatAngle(i), ring, out px, out py);
-                s.FillCircle(px, py, T.Size.Plate, T.Color.TitleBar);
-                s.StrokeRoundRect(px - T.Size.Plate / 2, py - T.Size.Plate / 2, T.Size.Plate, T.Size.Plate, T.Size.Plate / 2, T.Color.Border);
-            }
-            for (int j = 0; j < DiningTable.Seats; j++)
-            {
-                bool side;
-                Around(AngleOf(j), ring, out px, out py, out side);
-                int holder = table.Holder(j);
-                uint color = holder < 0 ? T.Color.TextSecondary : InCycle(holder) ? T.Color.Danger : T.Color.TextPrimary;
-                // Die Gabel zeigt zur Tischmitte: an den runden Enden quer, sonst längs.
-                int fw = side ? T.Size.Fork : T.Space.XS, fh = side ? T.Space.XS : T.Size.Fork;
-                s.FillRoundRect(px - fw / 2, py - fh / 2, fw, fh, T.Space.XS / 2, color);
-            }
-            DrawCenter(s);
-            for (int i = 0; i < DiningTable.Seats; i++) DrawSeat(s, i, x, w);
-            DrawStatus(s, x, y + h - BarHeight - StatusHeight, w);
-            DrawBar(s, x, y + h - BarHeight, w);
-        }
+        // ---- Zustand in Worten und Farben ----
 
         private bool InCycle(int seat)
         {
@@ -258,6 +223,8 @@ namespace VibanOS.Gui
                 if (cycle[i].Pid == table.Seated[seat].Id) return true;
             return false;
         }
+
+        private bool Eating(int seat) { return table.Alive(seat) && table.Seated[seat].Phase == Phase.Eating; }
 
         // Farbe eines Platzes: grau denkt, gelb wartet, grün isst, rot im Deadlock.
         private uint SeatColor(int seat)
@@ -274,104 +241,17 @@ namespace VibanOS.Gui
             Phase phase = table.Seated[seat].Phase;
             if (phase == Phase.Eating) return "isst";
             if (phase == Phase.Thinking) return "denkt";
-            int refused = table.RefusedFork(seat);
-            if (refused >= 0) return "Banker: wartet";
+            if (table.RefusedFork(seat) >= 0) return "Banker hält ihn zurück";
             int left = DiningTable.LeftFork(seat), right = DiningTable.RightFork(seat);
-            if (table.Wants(seat, right)) return "wartet auf Gabel " + (right + 1);
-            if (table.Wants(seat, left)) return "wartet auf Gabel " + (left + 1);
-            return "hungrig";
+            int fork = table.Wants(seat, right) ? right : table.Wants(seat, left) ? left : -1;
+            if (fork < 0) return "hungrig";
+            int holder = table.Holder(fork);
+            return holder >= 0 && holder != seat ? "wartet auf " + DiningTable.Names[holder] : "wartet auf Gabel " + (fork + 1);
         }
 
-        private void DrawSeat(Surface s, int seat, int x, int w)
-        {
-            int angle = SeatAngle(seat), px, py, size = T.Size.Seat;
-            Around(angle, size / 2 + T.Space.S, out px, out py);
-            bool alive = table.Alive(seat);
-            s.FillCircle(px, py, size, SeatColor(seat));
-            s.FillCircle(px, py, size - T.Space.S, T.Color.TitleBar);
-            string name = DiningTable.Names[seat];
-            s.DrawTextCentered(Fonts.Display, name.Substring(0, 1), px, py - Fonts.Display.LineHeight / 2, alive ? T.Color.TextPrimary : T.Color.TextTertiary);
+        private static string Initials(int seat) { return DiningTable.Names[seat].Substring(0, 2); }
 
-            // Beschriftung nach außen: über dem Platz oben, sonst daneben.
-            string state = SeatText(seat);
-            uint nameColor = alive ? T.Color.TextPrimary : T.Color.TextTertiary;
-            if (px == cx)
-            {
-                int top = py - size / 2 - T.Space.S - LabelHeight;
-                s.DrawTextCentered(Fonts.Strong, name, px, top, nameColor);
-                s.DrawTextCentered(Fonts.Body, state, px, top + Fonts.Strong.LineHeight, T.Color.TextSecondary);
-            }
-            else
-            {
-                int top = py - LabelHeight / 2;
-                bool right = px > cx;
-                int lx = right ? px + size / 2 + T.Space.S : px - size / 2 - T.Space.S;
-                s.DrawText(Fonts.Strong, name, right ? lx : lx - Fonts.Strong.Measure(name), top, nameColor);
-                s.DrawText(Fonts.Body, state, right ? lx : lx - Fonts.Body.Measure(state), top + Fonts.Strong.LineHeight, T.Color.TextSecondary);
-            }
-        }
-
-        // In der Tischmitte: Mahlzeiten oder der Deadlock.
-        private void DrawCenter(Surface s)
-        {
-            int total = Fonts.Caption.LineHeight + Fonts.Display.LineHeight, top = cy - total / 2;
-            if (cycle.Count > 0)
-            {
-                s.DrawTextCentered(Fonts.Display, "Deadlock", cx, top, T.Color.Danger);
-                s.DrawTextCentered(Fonts.Caption, "ZYKLUS AUS " + cycle.Count + " PROZESSEN", cx, top + Fonts.Display.LineHeight, T.Color.TextSecondary);
-                return;
-            }
-            s.DrawTextCentered(Fonts.Caption, "MAHLZEITEN", cx, top, T.Color.TextSecondary);
-            s.DrawTextCentered(Fonts.Display, table.Meals.ToString(), cx, top + Fonts.Caption.LineHeight, T.Color.TextPrimary);
-        }
-
-        private static void DrawLegend(Surface s, int x, int y)
-        {
-            Legend(s, x, ref y, T.Color.Track, "denkt");
-            Legend(s, x, ref y, T.Color.Warning, "hungrig, wartet");
-            Legend(s, x, ref y, T.Color.Success, "isst");
-            Legend(s, x, ref y, T.Color.Danger, "im Deadlock");
-        }
-
-        private static void Legend(Surface s, int x, ref int y, uint color, string text)
-        {
-            s.FillCircle(x + T.Space.S / 2, y + Fonts.Body.LineHeight / 2, T.Space.S, color);
-            s.DrawText(Fonts.Body, text, x + T.Space.S + T.Space.S, y, T.Color.TextSecondary);
-            y += Fonts.Body.LineHeight;
-        }
-
-        // Ein Satz über dem Knopf: was gerade passiert.
-        private void DrawStatus(Surface s, int x, int y, int w)
-        {
-            uint color = T.Color.TextSecondary;
-            string text;
-            if (cycle.Count > 0)
-            {
-                text = "Deadlock:";
-                for (int i = 0; i < cycle.Count; i++)
-                {
-                    int a = table.SeatOf(cycle[i].Pid), b = table.SeatOf(cycle[i].Holder);
-                    if (a < 0 || b < 0) continue;
-                    text += (i == 0 ? " " : ", ") + DiningTable.Names[a] + " wartet auf " + DiningTable.Names[b];
-                }
-                text += ". Keiner gibt seine Gabel her. Auflösen beendet einen der Prozesse.";
-                color = T.Color.TextPrimary;
-            }
-            else if (Refused() >= 0)
-            {
-                int seat = Refused();
-                text = "Banker-Algorithmus: " + DiningTable.Names[seat] + " bekommt Gabel " + (table.RefusedFork(seat) + 1)
-                    + " nicht, obwohl sie frei ist. Sonst hielte jeder eine Gabel und keiner käme weiter.";
-            }
-            else if (Forcing())
-                text = "Alle greifen zugleich zu ihrer linken Gabel und warten dann auf die rechte.";
-            else
-                text = "Jeder Philosoph ist ein Prozess mit eigenem Stack. Essen darf nur, wer beide Gabeln neben sich hat. "
-                    + "Die Gabeln sind Betriebsmittel, 'locks' im Terminal zeigt, wer sie hält.";
-            List<string> lines = FilesWindow.Wrap(Fonts.Body, text, w - 2 * T.Space.L);
-            for (int i = 0; i < lines.Count && i < 2; i++)
-                s.DrawText(Fonts.Body, lines[i], x + T.Space.L, y + T.Space.XS + i * Fonts.Body.LineHeight, color);
-        }
+        private static uint Tint(uint color) { return (color & 0x00FFFFFF) | (T.Color.TintAlpha << 24); }
 
         private int Refused()
         {
@@ -387,11 +267,188 @@ namespace VibanOS.Gui
             return false;
         }
 
-        // Leiste unten: Deadlock erzwingen, Auflösen, rechts der Schalter für den Banker-Algorithmus.
-        private void DrawBar(Surface s, int x, int y, int w)
+        // Statusanzeige oben links und die Erklärung unter dem Tisch.
+        private void Describe(out uint color, out string state, out string text)
         {
-            s.FillRect(x, y, w, 1, T.Color.Separator);
-            int bx, by, bw, bh;
+            int refused = Refused();
+            if (cycle.Count > 0)
+            {
+                color = T.Color.Danger;
+                state = "Deadlock";
+                text = "Jeder hält seine linke Gabel und wartet auf die seines Nachbarn. Keiner gibt nach. Auflösen beendet einen Prozess.";
+            }
+            else if (refused >= 0)
+            {
+                color = T.Color.Warning;
+                state = "Banker greift ein";
+                text = "Der Banker gibt " + DiningTable.Names[refused] + " Gabel " + (table.RefusedFork(refused) + 1)
+                    + " nicht, obwohl sie frei ist: Sonst hielte jeder eine Gabel und keiner käme weiter.";
+            }
+            else if (Forcing())
+            {
+                color = T.Color.Warning;
+                state = "Alle greifen zu";
+                text = "Alle greifen zugleich zu ihrer linken Gabel und warten dann auf die rechte.";
+            }
+            else
+            {
+                color = T.Color.Success;
+                state = OS.Locks.Banker ? "Läuft, Banker an" : "Läuft";
+                text = "Jeder Philosoph ist ein Prozess, jede Gabel ein Betriebsmittel. Essen darf nur, wer beide Gabeln neben sich hat.";
+            }
+        }
+
+        // ---- Zeichnen ----
+
+        protected override void DrawContent(Surface s, int x, int y, int w, int h)
+        {
+            int sx, sy, sw, sh;
+            Stage(x, y, w, h, out sx, out sy, out sw, out sh);
+            Layout(sx, sy, sw, sh);
+            uint color;
+            string state, text;
+            Describe(out color, out state, out text);
+
+            s.FillRoundRect(sx, sy, sw, sh, T.Radius.M, T.Color.Sunken);
+            s.StrokeRoundRect(sx, sy, sw, sh, T.Radius.M, T.Color.Border);
+            DrawChip(s, sx + T.Space.M, sy + T.Space.M, color, state);
+            DrawLegend(s, sx + sw - T.Space.M, sy + T.Space.M);
+            DrawTable(s);
+            List<string> lines = FilesWindow.Wrap(Fonts.Body, text, sw - 2 * T.Space.L);
+            ExplanationLines = lines.Count;
+            int ty = sy + sh - T.Space.M - ExplainHeight;
+            for (int i = 0; i < lines.Count && i < 2; i++)
+                s.DrawTextCentered(Fonts.Body, lines[i], sx + sw / 2, ty + i * Fonts.Body.LineHeight, cycle.Count > 0 ? T.Color.TextPrimary : T.Color.TextSecondary);
+
+            DrawSide(s, x + w - T.Space.L - SideWidth, y + T.Space.L);
+        }
+
+        // Pille mit Punkt in der Farbe des Zustands und seinem Namen, die Fläche leicht getönt.
+        private static void DrawChip(Surface s, int x, int y, uint color, string text)
+        {
+            int h = T.Size.Row, w = T.Space.M + 2 * T.Space.S + Fonts.Body.Measure(text) + T.Space.M;
+            s.FillRoundRect(x, y, w, h, h / 2, Tint(color));
+            s.FillCircle(x + T.Space.M + T.Space.S / 2, y + h / 2, T.Space.S, color);
+            s.DrawText(Fonts.Body, text, x + T.Space.M + 2 * T.Space.S, y + (h - Fonts.Body.LineHeight) / 2, T.Color.TextPrimary);
+        }
+
+        // Legende oben rechts, von rechts nach links.
+        private static void DrawLegend(Surface s, int right, int y)
+        {
+            string[] names = { "ISST", "WARTET", "DENKT" };
+            uint[] colors = { T.Color.Success, T.Color.Warning, T.Color.Track };
+            int ty = y + (T.Size.Row - Fonts.Caption.LineHeight) / 2;
+            for (int i = 0; i < names.Length; i++)
+            {
+                right -= Fonts.Caption.Measure(names[i]);
+                s.DrawText(Fonts.Caption, names[i], right, ty, T.Color.TextSecondary);
+                right -= T.Space.XS + T.Space.S;
+                s.FillCircle(right + T.Space.S / 2, y + T.Size.Row / 2, T.Space.S, colors[i]);
+                right -= T.Space.L;
+            }
+        }
+
+        private void DrawTable(Surface s)
+        {
+            int d = 2 * radius, px, py;
+            s.Shadow(cx - radius, cy - radius, d, d, radius, T.Shadow.DockBlur, T.Shadow.DockOffset, T.Shadow.DockAlpha, T.Color.Shadow);
+            s.FillRoundRect(cx - radius, cy - radius, d, d, radius, T.Color.Raised, T.Color.Grouped);
+            s.StrokeRoundRect(cx - radius, cy - radius, d, d, radius, T.Color.Border);
+
+            // Teller, wer isst, hat etwas darauf.
+            for (int i = 0; i < DiningTable.Seats; i++)
+            {
+                Point(SeatAngle(i), plateRing, out px, out py);
+                s.FillCircle(px, py, T.Size.Plate, T.Color.TitleBar);
+                s.StrokeRoundRect(px - T.Size.Plate / 2, py - T.Size.Plate / 2, T.Size.Plate, T.Size.Plate, T.Size.Plate / 2, T.Color.Border);
+                if (Eating(i)) s.FillCircle(px, py, T.Size.Plate - 2 * T.Space.S, T.Color.Success);
+            }
+
+            // Gabeln zeigen zur Tischmitte: eine Reihe kleiner Kreise ergibt eine schräge Pille.
+            for (int j = 0; j < DiningTable.Seats; j++)
+            {
+                int holder = table.Holder(j);
+                uint color = holder < 0 ? T.Color.TextTertiary : InCycle(holder) ? T.Color.Danger : T.Color.TextPrimary;
+                int angle = AngleOf(j);
+                for (int t = -T.Size.Fork / 2; t <= T.Size.Fork / 2; t += T.Space.XS / 2)
+                {
+                    Point(angle, plateRing + t, out px, out py);
+                    s.FillCircle(px, py, T.Space.XS, color);
+                }
+            }
+
+            DrawCenter(s);
+            if (cycle.Count > 0) DrawCycle(s);
+            for (int i = 0; i < DiningTable.Seats; i++) DrawSeat(s, i);
+        }
+
+        // In der Tischmitte: die Mahlzeiten oder wie viele im Deadlock stecken.
+        private void DrawCenter(Surface s)
+        {
+            int total = Fonts.Display.LineHeight + Fonts.Caption.LineHeight, top = cy - total / 2;
+            bool stuck = cycle.Count > 0;
+            uint color = stuck ? T.Color.Danger : T.Color.TextPrimary;
+            s.DrawTextCentered(Fonts.Display, (stuck ? cycle.Count : table.Meals).ToString(), cx, top, color);
+            s.DrawTextCentered(Fonts.Caption, stuck ? "IM DEADLOCK" : "MAHLZEITEN", cx, top + Fonts.Display.LineHeight, stuck ? color : T.Color.TextSecondary);
+        }
+
+        // Der Deadlock als gepunkteter Kreis durch die Plätze: von jedem, der wartet, zu dem, der seine Gabel hält.
+        private void DrawCycle(Surface s)
+        {
+            double gap = (T.Size.Seat / 2 + T.Space.S) * 180 / Math.PI / seatRing, step = T.Space.S * 180 / Math.PI / seatRing;
+            int px, py;
+            for (int k = 0; k < cycle.Count; k++)
+            {
+                int a = table.SeatOf(cycle[k].Pid), b = table.SeatOf(cycle[k].Holder);
+                if (a < 0 || b < 0) continue;
+                int from = SeatAngle(a), span = ((SeatAngle(b) - from) % 360 + 540) % 360 - 180; // kürzester Weg
+                int sign = span < 0 ? -1 : 1;
+                for (double t = gap; t <= Math.Abs(span) - gap; t += step)
+                {
+                    Point(from + sign * t, seatRing, out px, out py);
+                    s.FillCircle(px, py, T.Space.XS, T.Color.Danger);
+                }
+            }
+        }
+
+        private void DrawSeat(Surface s, int seat)
+        {
+            int px, py, size = T.Size.Seat, inner = size - 2 * T.Space.XS;
+            Point(SeatAngle(seat), seatRing, out px, out py);
+            if (Eating(seat)) s.FillCircle(px, py, size + 2 * T.Space.S, Tint(T.Color.Success));
+            s.FillCircle(px, py, size, SeatColor(seat));
+            s.FillRoundRect(px - inner / 2, py - inner / 2, inner, inner, inner / 2, T.Color.Raised, T.Color.TitleBar);
+            s.DrawTextCentered(Fonts.Display, Initials(seat), px, py - Fonts.Display.LineHeight / 2,
+                table.Alive(seat) ? T.Color.TextPrimary : T.Color.TextTertiary);
+        }
+
+        // Seitenleiste: Liste wie eine Tabelle, darunter Banker-Schalter und Knöpfe.
+        private void DrawSide(Surface s, int x, int y)
+        {
+            const string meals = "MAHLZEITEN";
+            int head = y + (T.Size.Row - Fonts.Caption.LineHeight) / 2;
+            s.DrawText(Fonts.Caption, "PHILOSOPH", x, head, T.Color.TextSecondary);
+            s.DrawText(Fonts.Caption, meals, x + SideWidth - Fonts.Caption.Measure(meals), head, T.Color.TextSecondary);
+            s.FillRect(x, y + T.Size.Row - 1, SideWidth, 1, T.Color.Separator);
+            y += T.Size.Row;
+            for (int i = 0; i < DiningTable.Seats; i++)
+            {
+                DrawRow(s, i, x, y);
+                y += RowHeight;
+                if (i < DiningTable.Seats - 1) s.FillRect(x + Badge + T.Space.M, y - 1, SideWidth - Badge - T.Space.M, 1, T.Color.Separator);
+            }
+
+            // Banker-Algorithmus als Gruppe wie in den Systemeinstellungen.
+            int gy = GroupY, bx, by, bw, bh;
+            s.FillRoundRect(x, gy, SideWidth, GroupHeight, T.Radius.M, T.Color.Grouped);
+            s.StrokeRoundRect(x, gy, SideWidth, GroupHeight, T.Radius.M, T.Color.Border);
+            s.DrawText(Fonts.Body, BankerLabel, x + T.Space.M, gy + T.Space.M, T.Color.TextPrimary);
+            s.DrawText(Fonts.Body, BankerHint, x + T.Space.M, gy + T.Space.M + Fonts.Body.LineHeight, T.Color.TextSecondary);
+            Rect(BankerToggle, out bx, out by, out bw, out bh);
+            bool on = OS.Locks.Banker;
+            s.FillRoundRect(bx, by, bw, bh, bh / 2, on ? T.Color.Accent : T.Color.Track);
+            s.FillCircle(on ? bx + bw - bh / 2 : bx + bh / 2, by + bh / 2, bh - T.Space.XS, T.Color.TextOnAccent);
+
             Rect(DeadlockButton, out bx, out by, out bw, out bh);
             s.FillRoundRect(bx, by, bw, bh, T.Radius.S, T.Color.Raised);
             s.StrokeRoundRect(bx, by, bw, bh, T.Radius.S, T.Color.Border);
@@ -403,12 +460,25 @@ namespace VibanOS.Gui
             s.FillRoundRect(bx, by, bw, bh, T.Radius.S, active ? T.Color.Accent : T.Color.Raised);
             if (!active) s.StrokeRoundRect(bx, by, bw, bh, T.Radius.S, T.Color.Border);
             s.DrawTextCentered(Fonts.Body, ResolveLabel, bx + bw / 2, by + (bh - Fonts.Body.LineHeight) / 2, active ? T.Color.TextOnAccent : T.Color.TextTertiary);
+        }
 
-            Rect(BankerToggle, out bx, out by, out bw, out bh);
-            bool on = OS.Locks.Banker;
-            s.FillRoundRect(bx, by, bw, bh, bh / 2, on ? T.Color.Accent : T.Color.Track);
-            s.FillCircle(on ? bx + bw - bh / 2 : bx + bh / 2, by + bh / 2, bh - T.Space.XS, T.Color.TextOnAccent);
-            s.DrawText(Fonts.Body, BankerLabel, bx - T.Space.S - Fonts.Body.Measure(BankerLabel), by + (bh - Fonts.Body.LineHeight) / 2, T.Color.TextPrimary);
+        // Eine Zeile: kleiner Platz mit Ring, Name, Zustand, rechts die Mahlzeiten.
+        private void DrawRow(Surface s, int seat, int x, int y)
+        {
+            bool alive = table.Alive(seat);
+            uint text = alive ? T.Color.TextPrimary : T.Color.TextTertiary;
+            int mx = x + Badge / 2, my = y + RowHeight / 2;
+            s.FillCircle(mx, my, Badge, SeatColor(seat));
+            s.FillCircle(mx, my, Badge - T.Space.XS, T.Color.TitleBar);
+            s.DrawTextCentered(Fonts.Caption, Initials(seat), mx, my - Fonts.Caption.LineHeight / 2, text);
+
+            int tx = x + Badge + T.Space.M, ty = y + (RowHeight - Fonts.Strong.LineHeight - Fonts.Body.LineHeight) / 2;
+            s.DrawText(Fonts.Strong, DiningTable.Names[seat], tx, ty, text);
+            string meals = alive ? table.Seated[seat].Meals.ToString() : "-";
+            int mw = Fonts.Strong.Measure(meals);
+            s.DrawText(Fonts.Strong, meals, x + SideWidth - mw, y + (RowHeight - Fonts.Strong.LineHeight) / 2, text);
+            string state = ActivityWindow.Fit(Fonts.Body, SeatText(seat), x + SideWidth - mw - T.Space.M - tx);
+            s.DrawText(Fonts.Body, state, tx, ty + Fonts.Strong.LineHeight, InCycle(seat) ? T.Color.Danger : T.Color.TextSecondary);
         }
     }
 }
