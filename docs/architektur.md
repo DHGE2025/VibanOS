@@ -20,7 +20,7 @@ flowchart TD
     SC --> M
     SC --> HW[Platform/Hardware<br>Festplatte, Ports, Ein und Aus]
     SH --> HW
-    DR[Drivers<br>Treiberverwaltung, COM1] --> HW
+    DR[Drivers<br>Treiberverwaltung, COM1, Netzwerk] --> HW
     D --> G[Graphics/Surface<br>Zeichenfläche]
     G --> DT[Design/Tokens]
 ```
@@ -114,6 +114,7 @@ Eine neue, leere Platte hat weder Partitionstabelle noch Dateisystem. Der Befehl
 | VIB-16 Mehrere Anwender | `Users/`, `Gui/LoginScreen.cs` | `User`, `UserManager`, Hash mit Salt, `users.txt`, Anmeldebildschirm mit Ersteinrichtung (Passwort zweimal) und Sperre nach drei Fehlversuchen, Nutzerwahl per Klick auf das Nutzerbild, dort legt jeder ohne Bestätigung einen normalen Nutzer (Gruppe `users`) an, Home-Verzeichnis, `whoami`, `users`, `useradd`, `userdel`, `passwd`, `su`, `login`, `logout` | Fertig bis auf Feinschliff |
 | VIB-17 Rechteverwaltung | `Users/`, `Shell/Commands/GroupCommands.cs` | `Group`, `Permission`, `HasPermission`, `Allowed`, `Command.Required`, `system/groups.txt`, Standardgruppen `admin` und `users`, abgesichert: `shutdown`, `reboot`, `useradd`, `userdel`, `format`, `kill` und `alloc` bei fremden Prozessen, der Systemordner; `groups`, `groupadd`, `groupdel`, `usermod -aG/-rG`, `perms`, `sudo` | Rechte einer Gruppe per Befehl ändern |
 | VIB-18 Zugriffsbeschränkung | `FileSystem/Vfs.cs` | `Vfs.CanAccess` als zentrale Prüfung, alle Dateibefehle rufen sie auf. Der Ordner `system/` ist schon Administratoren vorbehalten, alles andere steht noch jedem offen | Metadaten, `chmod`, `chown`, `ls -l` |
+| VIB-23 Netzwerk | `Drivers/NetworkDriver.cs`, `Shell/Commands/NetworkCommands.cs`, `Platform/` | Treiber `net0` mit fester Adresse 10.0.2.15, `ifconfig`, `ping` in Schritten; Karte, ARP, IPv4 und ICMP von COSMOS | UDP, Chat zwischen zwei VMs, DHCP |
 
 ## So fügst du etwas hinzu
 
@@ -124,6 +125,8 @@ Eine neue, leere Platte hat weder Partitionstabelle noch Dateisystem. Der Befehl
 **Einen Systemaufruf:** Nummer in `SyscallNumber`, Eintrag in `SyscallTable.RegisterDefaults()` mit der Angabe, ob er nur im Kernelmode erlaubt ist.
 
 **Einen Treiber:** Klasse von `Driver` ableiten, in `OS.Boot()` registrieren. Portzugriffe laufen über `Hardware.In` und `Hardware.Out`.
+
+**Netzwerk (VIB-23):** COSMOS 3.0.99 bringt alles bis ICMP mit (`Cosmos.Kernel.System.Network`, `CosmosEnableNetwork` ist von Haus aus an): Treiber für Intel e1000e und e1000 (`E1000EDriver`, kennt auch das `e1000` von QEMU) und virtio-net, Ethernet, ARP mit Cache, IPv4, ICMP, UDP, TCP, DHCP und DNS. Die Karte empfängt im Driver Kit von COSMOS in einem eigenen Thread, über ihren Interrupt oder alle 10 ms abgefragt. Ein eigener Kartentreiber über `Hardware.In`/`Out` ist deshalb nicht nötig. `Drivers/NetworkDriver.cs` (`net0`) sucht beim Start die Karte (`Hardware.NetworkCard`) und gibt ihr die feste Adresse 10.0.2.15/24 mit Gateway 10.0.2.2 (`Hardware.SetAddress`, darunter `IPConfig.Enable`), passend zum eingebauten Netz von QEMU. `ping` ist ein `Job`: Er schickt mit `Hardware.SendPing` (`IcmpClient.SendEcho`) ein Echo je Sekunde und fragt in jedem Schritt mit `Hardware.PingReply` (`IcmpClient.Receive` mit Wartezeit 0) nach der Antwort, ohne zu warten. Grenzen von COSMOS: Beim ersten Paket an ein Ziel wartet `SendEcho` auf die ARP-Antwort. Im Netz von QEMU sind das wenige Millisekunden, bei einem stummen Ziel im eigenen Netz (`ping 10.0.2.99`) steht die Kernel-Schleife aber, bis COSMOS nach 10000 Versuchen aufgibt (nicht gemessen). Die Pakete der Karte zählt COSMOS nicht öffentlich, `ifconfig` zeigt deshalb die eigenen Pings und Antworten. `DhcpClient` wartet blockierend bis zu fünf Sekunden je Antwort und ist deshalb nicht eingebaut. Ob ein Ping an Rechner außerhalb von QEMU durchkommt, hängt vom Host ab: QEMU leitet ICMP nur weiter, wo das Betriebssystem es ohne Root-Rechte erlaubt.
 
 **Bildschirm (VIB-37):** Beim Start liest `Settings.HostScreen` über `Drivers/FwCfg.cs` die Größe des Bildschirms, auf dem QEMU läuft (fw_cfg-Datei `opt/vibanos/screen`, die Werkstatt setzt sie auf dem Mac). `Settings.StartMode` wählt daraus die größte angebotene Auflösung im selben Seitenverhältnis, ohne Angabe 1280x720. Eine in den Einstellungen gewählte Auflösung gilt nach der Anmeldung weiter vorrangig. Im Vollbild auf einem Mac mit Kamera-Aussparung meldet QEMU der Grafik mehr Zeilen, als sein Fenster hat, und staucht das Bild. Die Werkstatt gibt deshalb die echte Größe des Fensters mit, `Settings.Rows` rechnet daraus die sichtbaren Zeilen, und `Hardware.CropScreen` lässt die Grafik nur diese zeigen. Geht das nicht, oder passt die Auflösung aus anderem Grund nicht genau (`Settings.Stretched`), lässt `Hardware.Present` QEMU jedes Mal das ganze Bild neu zeichnen, weil ein Ausschnitt sonst um Bruchteile eines Pixels versetzt erscheint.
 

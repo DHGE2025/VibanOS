@@ -32,7 +32,7 @@ if (string.IsNullOrEmpty(Environment.GetEnvironmentVariable("DOTNET_ROOT")))
     Environment.SetEnvironmentVariable("DOTNET_ROOT", Path.GetFullPath(Path.Combine(RuntimeEnvironment.GetRuntimeDirectory(), "..", "..", "..")));
 Environment.SetEnvironmentVariable("GIT_TERMINAL_PROMPT", "0"); // git soll nie im Terminal auf eine Eingabe warten
 
-// Wie 'cosmos run --disk disk.img', aber mit dem QEMU aus Homebrew (die Grafik wählt der Start, siehe MacScreen):
+// Wie 'cosmos run --disk disk.img --nic e1000e', aber mit dem QEMU aus Homebrew (die Grafik wählt der Start, siehe MacScreen):
 // Das von COSMOS 3.0.99 mitgelieferte QEMU startet auf dem Mac nicht (libSDL3 fehlt im Paket).
 string[] macQemu =
 [
@@ -43,6 +43,8 @@ string[] macQemu =
     "-device", "ich9-ahci,id=ahci0",
     "-drive", "file=disk.img,if=none,id=ahcidisk0,format=raw",
     "-device", "ide-hd,drive=ahcidisk0,bus=ahci0.0",
+    // Netzwerkkarte wie 'cosmos run --nic e1000e': Intel 82574L im user-Netz von QEMU, VibanOS ist dort 10.0.2.15.
+    "-netdev", "user,id=net0", "-device", "e1000e,netdev=net0",
     // Ohne Glätten: Mit virtio-vga zeigt QEMU im Vollbild jedes Pixel 1:1 (siehe Launch), mit -vga vmware fast genau
     // doppelt so groß. Geglättet würde das unscharf. Umschalten zum Vergleichen: QEMU-Menü View > Zoom Interpolation.
     "-display", "cocoa,zoom-to-fit=on,zoom-interpolation=off",
@@ -390,7 +392,7 @@ async Task RunVm(string kernel)
         code = await Step(kernel, "qemu-system-x86_64", [.. macQemu, .. display, .. hint, .. extra]);
     }
     else
-        code = await Step(kernel, "cosmos", ["run", "--disk", "disk.img", "--", "-vga", "vmware", .. extra]);
+        code = await Step(kernel, "cosmos", ["run", "--disk", "disk.img", "--nic", "e1000e", "--", "-vga", "vmware", .. extra]);
     if (!cancelled) log.Add(code == 0 ? "==> VM beendet" : $"!! QEMU endete mit Code {code}");
 }
 

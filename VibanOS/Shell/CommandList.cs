@@ -71,6 +71,10 @@ namespace VibanOS.Cli
             shell.Register(new SendCommand());
             shell.Register(new SyscallsCommand());
             shell.Register(new InterruptsCommand());
+
+            // Netzwerk (VIB-23)
+            shell.Register(new IfconfigCommand());
+            shell.Register(new PingCommand());
         }
     }
 }
