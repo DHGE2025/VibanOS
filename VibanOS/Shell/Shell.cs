@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.IO;
 using VibanOS.Core;
 using VibanOS.FileSystem;
 using VibanOS.Users;
@@ -271,13 +272,89 @@ namespace VibanOS.Cli
                 SetVariable(name, value);
                 return;
             }
-            List<string> words = Split(Expand(input));
+            List<string> words = Split(Expand(input), out _);
             if (words.Count == 0) return;
             Run(words.ToArray());
         }
 
+        public string Complete(string input, List<string> matches)
+        {
+            List<string> words = Split(input, out int wordStart);
+            bool typingWord = wordStart < input.Length;
+            string prefix = typingWord ? words[words.Count - 1] : "";
+            bool command = words.Count == 0 || (words.Count == 1 && typingWord);
+            string directoryPart = "";
+
+            if (command)
+            {
+                foreach (Command item in Commands)
+                    if (item.Name.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)) matches.Add(item.Name);
+            }
+            else
+            {
+                prefix = Expand(prefix);
+                string name = Vfs.NameOf(prefix);
+                directoryPart = prefix.Substring(0, prefix.Length - name.Length);
+                prefix = name;
+                FindPathMatches(directoryPart, prefix, matches);
+            }
+
+            if (matches.Count == 0) return input;
+            string beforeWord = input.Substring(0, wordStart);
+            if (matches.Count == 1)
+            {
+                string name = directoryPart + matches[0];
+                matches.Clear(); // Nur mehrdeutige Treffer werden beim zweiten Tab angezeigt.
+                if (command) return beforeWord + name + " ";
+                name = name.Replace("$", @"\$");
+                if (name.IndexOf(' ') >= 0) name = "\"" + name + "\"";
+                return beforeWord + name;
+            }
+
+            string common = CommonPrefix(matches);
+            if (common.Length <= prefix.Length) return input;
+            string completedPrefix = (directoryPart + common).Replace("$", @"\$");
+            // Bei mehreren Treffern bleibt das Anführungszeichen beim Weitertippen offen.
+            if (completedPrefix.IndexOf(' ') >= 0 || (typingWord && input[wordStart] == '"')) completedPrefix = "\"" + completedPrefix;
+            return beforeWord + completedPrefix;
+        }
+
+        private void FindPathMatches(string directoryPart, string prefix, List<string> matches)
+        {
+            if (!Vfs.Available) return;
+            string folder = Vfs.Resolve(CurrentDirectory, directoryPart);
+            User user = OS.Users.Current;
+            if (!Vfs.CanAccess(user, folder, Access.Read)) return;
+
+            string[] entries;
+            try { entries = Directory.GetFileSystemEntries(folder); }
+            catch (IOException) { return; }
+            catch (UnauthorizedAccessException) { return; }
+
+            foreach (string entry in entries)
+            {
+                string name = Vfs.NameOf(entry);
+                if (name.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)
+                    && Vfs.CanAccess(user, Vfs.Combine(folder, name), Access.Read)) matches.Add(name);
+            }
+        }
+
+        private static string CommonPrefix(List<string> matches)
+        {
+            string first = matches[0];
+            int length = first.Length;
+            for (int i = 1; i < matches.Count; i++)
+            {
+                string name = matches[i];
+                int same = 0;
+                while (same < length && same < name.Length && char.ToUpperInvariant(first[same]) == char.ToUpperInvariant(name[same])) same++;
+                length = same;
+            }
+            return first.Substring(0, length);
+        }
+
         /// <summary>Zerlegt eine Zeile in Wörter, nachdem $name ersetzt ist. Für sh, das so if und for liest.</summary>
-        public List<string> Words(string input) { return Split(Expand(input)); }
+        public List<string> Words(string input) { return Split(Expand(input), out _); }
 
         // Ist die Zeile eine Zuweisung "name=wert"? Der Wert wird wie Argumente gelesen: "Hallo Welt" in Anführungszeichen,
         // $andere ersetzt.
@@ -288,7 +365,7 @@ namespace VibanOS.Cli
             int equals = line.IndexOf('=');
             if (equals <= 0 || !ValidName(line.Substring(0, equals))) return false;
             name = line.Substring(0, equals);
-            value = Join(Split(Expand(line.Substring(equals + 1))).ToArray(), 0);
+            value = Join(Split(Expand(line.Substring(equals + 1)), out _).ToArray(), 0);
             return true;
         }
 
@@ -441,11 +518,12 @@ namespace VibanOS.Cli
         }
 
         // Trennt an Leerzeichen. "Text in Anführungszeichen" bleibt ein Argument, auch der leere Text "".
-        private static List<string> Split(string input)
+        private static List<string> Split(string input, out int lastWordStart)
         {
             List<string> words = new List<string>();
             string word = "";
             bool quoted = false, hadQuote = false;
+            lastWordStart = 0;
             for (int i = 0; i < input.Length; i++)
             {
                 char c = input[i];
@@ -455,6 +533,7 @@ namespace VibanOS.Cli
                     if (word != "" || hadQuote) words.Add(word);
                     word = "";
                     hadQuote = false;
+                    lastWordStart = i + 1;
                     continue;
                 }
                 word += c;
