@@ -285,7 +285,10 @@ namespace VibanOS.Cli
                     answer = null;
                     Masked = false;
                     Settings.ApplyKeyboard();
-                    if (job != null && job.Stop(this)) job = null;
+                    // Was Stop dazu ausgibt ("Abgebrochen, nichts gelöscht."), stünde doppelt neben der Meldung unten.
+                    capture = new List<string>();
+                    try { if (job != null && job.Stop(this)) job = null; }
+                    finally { capture = null; }
                     if (created) File.Delete(to);
                     Error(stages[i][0] + ": Befehle mit Rückfrage oder in Schritten gehen nicht in einer Pipe oder Umleitung.");
                     return;

@@ -2340,8 +2340,10 @@ namespace VibanOS.Preview
             // Was nachfragt oder in Schritten arbeitet, lässt sich nicht umleiten. Es fängt gar nicht erst an.
             OS.Shell.Execute("passwd | grep x");
             Check(!OS.Shell.Asking && Last().Text.StartsWith("passwd: Befehle mit Rückfrage"), "Eine Rückfrage bleibt nicht in einer Pipe hängen");
+            OS.Shell.Clear();
             OS.Shell.Execute("rm -r ordner > log.txt");
-            Check(!OS.Shell.Busy && Directory.Exists(Vfs.Combine(folder, "ordner")) && Last().Text.StartsWith("rm: Befehle mit Rückfrage") && !File.Exists(Vfs.Combine(folder, "log.txt")),
+            Check(!OS.Shell.Busy && Directory.Exists(Vfs.Combine(folder, "ordner")) && OS.Shell.Lines.Count == 1
+                && Last().Text.StartsWith("rm: Befehle mit Rückfrage") && !File.Exists(Vfs.Combine(folder, "log.txt")),
                 "Arbeit in Schritten startet nicht in einer Umleitung");
 
             // Dieselben Rechte wie cat und write.
