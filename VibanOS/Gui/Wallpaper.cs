@@ -8,7 +8,8 @@ namespace VibanOS.Gui
     /// <summary>Hintergrundbilder aus sanften Farbverläufen. Die Vorschau nutzt dieselbe Zeichnung.</summary>
     public static class Wallpaper
     {
-        private const int Cell = 8; // Der Verlauf wird in 1/8 Auflösung berechnet und dann weich vergrößert.
+        private const int CellShift = 3;
+        private const int Cell = 1 << CellShift; // Der Verlauf wird in 1/8 Auflösung berechnet und dann weich vergrößert.
 
         // Streumuster (Bayer 4x4). Verteilt den Rundungsfehler, damit im Verlauf keine Streifen entstehen.
         private static readonly int[] Dither = { 0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5 };
@@ -45,23 +46,38 @@ namespace VibanOS.Gui
                 }
             }
 
+            int stride = lw * 3;
+            int divisionShift = 2 * (CellShift + (target.Scale == 2 ? 1 : 0));
+            int[] row = new int[stride];
             for (int y = 0; y < height; y++)
             {
-                int j = y / cell, ty = y % cell;
-                for (int x = 0; x < width; x++)
+                int upper = y / cell * stride, lower = upper + stride;
+                int ty = y % cell;
+                // Erst die Stützpunkte der Zeile senkrecht mischen, noch ohne zu runden.
+                for (int i = 0; i < stride; i++)
+                    row[i] = low[upper + i] * (cell - ty) + low[lower + i] * ty;
+
+                int pixel = y * width;
+                int ditherRow = (y & 3) * 4;
+                for (int x = 0, i = 0; x < width; i += 3)
                 {
-                    int i = x / cell, tx = x % cell;
-                    int a = (j * lw + i) * 3, b = a + lw * 3;
-                    int noise = Dither[(y & 3) * 4 + (x & 3)] * 16;
-                    int pixel = 255;
-                    for (int k = 0; k < 3; k++)
+                    // Zwischen zwei Stützpunkten wächst jeder Kanal pro Pixel um denselben Betrag.
+                    int red = row[i] * cell, green = row[i + 1] * cell, blue = row[i + 2] * cell;
+                    int dr = row[i + 3] - row[i];
+                    int dg = row[i + 4] - row[i + 1];
+                    int db = row[i + 5] - row[i + 2];
+                    int end = Math.Min(x + cell, width);
+                    for (; x < end; x++)
                     {
-                        int top = low[a + k] * (cell - tx) + low[a + 3 + k] * tx;
-                        int bottom = low[b + k] * (cell - tx) + low[b + 3 + k] * tx;
-                        int value = ((top * (cell - ty) + bottom * ty) / (cell * cell) + noise) >> 8;
-                        pixel = (pixel << 8) | (value > 255 ? 255 : value);
+                        int noise = Dither[ditherRow + (x & 3)] * 16;
+                        int r = ((red >> divisionShift) + noise) >> 8;
+                        int g = ((green >> divisionShift) + noise) >> 8;
+                        int b = ((blue >> divisionShift) + noise) >> 8;
+                        target.Pixels[pixel++] = (byte.MaxValue << 24) | (r << 16) | (g << 8) | b;
+                        red += dr;
+                        green += dg;
+                        blue += db;
                     }
-                    target.Pixels[y * width + x] = pixel;
                 }
             }
         }
