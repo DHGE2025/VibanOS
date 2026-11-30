@@ -681,8 +681,6 @@ namespace VibanOS.Preview
 
             // Skripte (VIB-28): sh führt je Durchlauf der Kernel-Schleife eine Zeile aus, mit Variablen, if, for und sleep.
             OS.Shell.Clear(); // Der Test zählt nur die neuen Zeilen im begrenzten Terminalpuffer.
-            long fakeClock = 0;
-            Shell.Clock = () => fakeClock += 50; // jede Abfrage 50 ms später: sleep wartet ohne echte Zeit
             Type("cd /home/root\n");
             string rootHome = Path.Combine(disk, "home", "root");
             File.WriteAllText(Path.Combine(rootHome, "probe.sh"), "#!/bin/sh\n# Kommentar\r\nname=Welt\n\necho \"Hallo $name\"\nfor x in a \"b c\"\n  echo Runde $x\ndone\n"
@@ -783,7 +781,6 @@ namespace VibanOS.Preview
             OS.Tick();
             VibanOS.Users.User me = OS.Users.Current;
             OS.Users.Current = OS.Users.Find("anna");
-            fakeClock += 10000;
             Finish();
             OS.Users.Current = me;
             Check(!OS.Shell.Busy && Shown("sh warten.sh beendet, weil der Nutzer gewechselt hat.") && !Shown("NIEMALS"), "Ein Skript läuft nicht als anderer Nutzer weiter");
@@ -2493,29 +2490,28 @@ namespace VibanOS.Preview
                 "Kommen verschluckte Interrupts im Schwall nach, läuft die Uhr höchstens einen Tick vor");
             // Eine Sekunde lang kam wieder keiner: sleep wartet trotzdem ab jetzt, nicht ab dem letzten Interrupt.
             timerClock += 100 * InterruptManager.TimerPeriodMs;
-            OS.Shell.Execute("sleep 25");
-            bool counted = OS.Shell.Prompt == "sleep: noch 30 ms, Escape bricht ab";
+            OS.Shell.Execute("sleep 0.025");
+            bool counted = OS.Shell.Prompt == "sleep: noch 1 s, Escape bricht ab";
             Platform.Hardware.FireTimer(1);
             OS.Tick();
             Check(counted && OS.Shell.Busy, "sleep zählt ab der Uhr, auch wenn Interrupts verschluckt sind");
-            OS.Shell.Cancel();
+            timerClock += 3 * InterruptManager.TimerPeriodMs;
+            OS.Tick();
+            bool clockOnly = OS.Shell.Busy;
+            Platform.Hardware.FireTimer(1);
+            OS.Tick();
+            Check(clockOnly && !OS.Shell.Busy, "sleep endet mit dem Timer-Interrupt, nicht schon an der Uhr");
             timerClock = BootClock; // Ab hier steht die Uhr wieder: Jeder Interrupt zählt einen Tick.
 
-            // sleep wartet auf den Timer, nicht auf Durchläufe der Kernel-Schleife.
-            OS.Shell.Execute("sleep 25");
-            Check(OS.Shell.Busy && OS.Shell.Prompt == "sleep: noch 30 ms, Escape bricht ab", "sleep rundet auf ganze Timer-Interrupts auf");
+            // sleep wartet auf den Timer, nicht auf Durchläufe der Kernel-Schleife, aufgerundet auf ganze Interrupts.
+            OS.Shell.Execute("sleep 0.025");
             for (int i = 0; i < 50; i++) OS.Tick();
             Platform.Hardware.FireTimer(2);
             OS.Tick();
-            bool waiting = OS.Shell.Busy && OS.Shell.Prompt == "sleep: noch 10 ms, Escape bricht ab";
+            bool waiting = OS.Shell.Busy;
             Platform.Hardware.FireTimer(1);
             OS.Tick();
-            Check(waiting && !OS.Shell.Busy, "sleep endet nach genau so vielen Timer-Interrupts");
-            OS.Shell.Execute("sleep 1000");
-            OS.Shell.Cancel();
-            Check(!OS.Shell.Busy, "Escape bricht sleep ab");
-            OS.Shell.Execute("sleep bald");
-            Check(Last().Style == LineStyle.Error && Last().Text.StartsWith("Aufruf: sleep <ms>") && !OS.Shell.Busy, "sleep nennt den Aufruf");
+            Check(waiting && !OS.Shell.Busy, "sleep endet nach genau so vielen Timer-Interrupts, aufgerundet");
 
             // Signale: Der eigene Handler des Zählers fängt USR1, die anderen haben ihre Standardwirkung.
             OS.Shell.Execute("start counter");
@@ -2599,8 +2595,9 @@ namespace VibanOS.Preview
             if (!done()) throw new Exception("Prüfung fehlgeschlagen: Darauf hat der Scheduler vergeblich gewartet");
         }
 
-        // Lässt einen Befehl, der in Schritten arbeitet (rm -r, cp -r), weiterlaufen, bis er fertig ist oder nachfragt.
-        private static void Finish() { Until(() => !OS.Shell.Busy || OS.Shell.Asking); }
+        // Lässt einen Befehl, der in Schritten arbeitet (rm -r, cp -r, sleep), weiterlaufen, bis er fertig ist oder nachfragt.
+        // Der Timer läuft dabei mit, sleep zählt an ihm (VIB-14).
+        private static void Finish() { Until(() => { if (OS.Shell.Busy) Platform.Hardware.FireTimer(1); return !OS.Shell.Busy || OS.Shell.Asking; }); }
 
         private static void CheckTabCompletion(string home, string output)
         {

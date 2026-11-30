@@ -89,7 +89,7 @@ namespace VibanOS.Cli
         /// </summary>
         public int Errors;
 
-        /// <summary>Uhr in Millisekunden für sleep. Der Selbsttest setzt eine eigene, damit er nicht wirklich warten muss.</summary>
+        /// <summary>Uhr in Millisekunden für sleep, wenn COSMOS keinen Timer-Interrupt gemeldet hat.</summary>
         public static Func<long> Clock = Milliseconds;
 
         private static long Milliseconds()
