@@ -131,6 +131,50 @@ namespace VibanOS.Platform
             return FormatError;
         }
 
+        // Netzwerkkarte wie e1000e im user-Netz von QEMU. Ein Ziel aus PingAnswers antwortet sofort auf jedes Echo. PingQueue sind
+        // die angekommenen Antworten (ihre Nummern), der Test kann dort auch eine verspätete hineinlegen.
+        public static bool NetworkPresent = true;
+        public static uint NetworkAddress;
+        public static readonly List<uint> PingAnswers = new List<uint> { 0x0A000202 };
+        public static readonly List<int> PingQueue = new List<int>();
+        public static int PingsSent;
+
+        public static bool NetworkCard(out string name, out string mac)
+        {
+            name = NetworkPresent ? "e1000e" : null;
+            mac = NetworkPresent ? "52:54:00:12:34:56" : null;
+            return NetworkPresent;
+        }
+
+        public static bool NetworkLinkUp() { return NetworkPresent; }
+
+        public static bool SetAddress(uint address, uint mask, uint gateway)
+        {
+            if (NetworkPresent) NetworkAddress = address;
+            return NetworkPresent;
+        }
+
+        public static bool SendPing(uint address, ushort sequence)
+        {
+            if (!NetworkPresent || NetworkAddress == 0) return false;
+            if (sequence == 1) PingQueue.Clear();
+            PingsSent++;
+            if (PingAnswers.Contains(address)) PingQueue.Add(sequence);
+            return true;
+        }
+
+        // Wie COSMOS: Antworten mit anderer Nummer fallen beim Nachsehen weg.
+        public static bool PingReply(ushort sequence)
+        {
+            while (PingQueue.Count > 0)
+            {
+                int first = PingQueue[0];
+                PingQueue.RemoveAt(0);
+                if (first == sequence) return true;
+            }
+            return false;
+        }
+
         // Den Thread, wie COSMOS ihn führt, gibt es hier nicht. Auf Wunsch liefert die Attrappe erfundene Register,
         // damit sich der Befehl context prüfen lässt.
         public static bool FakeThreads;
@@ -2013,6 +2057,7 @@ namespace VibanOS.Preview
             Interrupts();
             IpcChecks(output);
             Pipes();
+            Network();
             Deadlocks(); // am Ende, damit die Prozessnummern in den Bildern davor gleich bleiben
 
             Directory.SetCurrentDirectory(output);
@@ -3081,6 +3126,102 @@ namespace VibanOS.Preview
             if (n == 0) return 0;
             p.Pause();
             return n + Sum(p, n - 1);
+        }
+
+        private static void Network()
+        {
+            NetworkDriver net = (NetworkDriver)OS.Drivers.Find("net0");
+            OS.Shell.Clear();
+            OS.Shell.Execute("drivers");
+            Check(net.Status == DriverStatus.Running && Platform.Hardware.NetworkAddress == NetworkDriver.Address && Shown("Netzwerkkarte e1000e, IPv4 10.0.2.15"),
+                "Beim Start findet net0 die Netzwerkkarte und gibt ihr 10.0.2.15");
+            OS.Shell.Execute("ifconfig");
+            Check(Shown("MAC 52:54:00:12:34:56") && Shown("IPv4 10.0.2.15, Maske 255.255.255.0, Gateway 10.0.2.2") && Shown("e1000e, verbunden"),
+                "ifconfig zeigt Karte, MAC und Adresse");
+
+            long now = 0;
+            Cli.Commands.PingCommand.Clock = () => now;
+            int sentBefore = Platform.Hardware.PingsSent;
+            OS.Shell.Clear();
+            OS.Shell.Execute("ping 10.0.2.2 2");
+            OS.Tick();
+            OS.Tick();
+            Check(OS.Shell.Busy && Shown("Antwort von 10.0.2.2: Nr. 1, 0 ms") && Platform.Hardware.PingsSent == sentBefore + 1,
+                "ping zeigt die Antwort, sobald sie da ist");
+            for (int i = 0; i < 5; i++) OS.Tick();
+            Check(OS.Shell.Busy && Platform.Hardware.PingsSent == sentBefore + 1, "ping schickt nur ein Echo je Sekunde und hält dabei nichts an");
+            now += Cli.Commands.PingJob.Interval;
+            OS.Tick();
+            now += 3;
+            OS.Tick();
+            Check(Shown("Antwort von 10.0.2.2: Nr. 2, 3 ms") && Last().Text == "2 gesendet, 2 empfangen, 0 % verloren" && !OS.Shell.Busy,
+                "Nach dem letzten Echo fasst ping zusammen");
+
+            OS.Shell.Execute("ping 8.8.8.8 1");
+            OS.Tick();
+            now += Cli.Commands.PingJob.Interval - 1;
+            OS.Tick();
+            Check(OS.Shell.Busy && !Shown("Keine Antwort"), "ping wartet eine Sekunde auf die Antwort");
+            now += 1;
+            OS.Tick();
+            Check(Shown("Keine Antwort von 8.8.8.8: Nr. 1") && Last().Text == "1 gesendet, 0 empfangen, 100 % verloren" && !OS.Shell.Busy,
+                "Ohne Antwort zählt ping das Echo als verloren");
+
+            // Kommt die Antwort auf Nr. 1 erst, wenn ping schon auf Nr. 2 wartet, zählt sie nicht für Nr. 2.
+            OS.Shell.Clear();
+            OS.Shell.Execute("ping 8.8.8.8 2");
+            OS.Tick();
+            now += Cli.Commands.PingJob.Interval;
+            OS.Tick();
+            Platform.Hardware.PingQueue.Add(1);
+            OS.Tick();
+            Check(OS.Shell.Busy && !Shown("Antwort von 8.8.8.8: Nr. 2"), "Eine verspätete Antwort zählt nicht für das nächste Echo");
+            Platform.Hardware.PingQueue.Add(2);
+            OS.Tick();
+            Check(Shown("Antwort von 8.8.8.8: Nr. 2, 0 ms") && Last().Text == "2 gesendet, 1 empfangen, 50 % verloren", "Die Antwort mit der richtigen Nummer zählt");
+
+            int sentNow = Platform.Hardware.PingsSent;
+            foreach (string local in new[] { "ping 10.0.2.99", "ping 10.0.2.15", "ping 10.0.2.1 1" })
+            {
+                OS.Shell.Execute(local);
+                Check(Last().Style == LineStyle.Error && Last().Text.StartsWith("ping: Im eigenen Netz antwortet nur das Gateway 10.0.2.2")
+                    && !OS.Shell.Busy && Platform.Hardware.PingsSent == sentNow, "ping schickt im eigenen Netz nichts, worauf COSMOS ewig wartet: " + local);
+            }
+
+            OS.Shell.Clear();
+            OS.Shell.Execute("ping 8.8.8.8");
+            OS.Tick();
+            OS.Shell.Cancel();
+            Check(!OS.Shell.Busy && Shown("1 gesendet, 0 empfangen, 100 % verloren"), "Escape bricht ping ab und fasst zusammen");
+
+            foreach (string wrong in new[] { "ping", "ping 10.0.2", "ping 10.0.2.256", "ping 10.0.2.2.1", "ping 10.0..2", "ping +10.0.2.2", "ping 10.0.2.2 0", "ping 10.0.2.2 x" })
+            {
+                OS.Shell.Execute(wrong);
+                Check(Last().Style == LineStyle.Error && Last().Text.StartsWith("Aufruf: ping") && !OS.Shell.Busy, "ping lehnt ab: " + wrong);
+            }
+            bool exact = true;
+            for (uint v = 0; v < 256; v++)
+            {
+                uint parsed;
+                uint expected = v << 24 | (255 - v) << 16 | v << 8 | (v ^ 0x5A);
+                exact &= NetworkDriver.Parse(NetworkDriver.Format(expected), out parsed) && parsed == expected;
+            }
+            Check(exact, "Jede Zahl von 0 bis 255 übersteht Format und Parse an jeder Stelle");
+
+            OS.Shell.Execute("ifconfig");
+            Check(Last().Text.EndsWith("Pings gesendet 6, Antworten 3"), "ifconfig zählt gesendete Pings und Antworten");
+
+            net.Stop();
+            Platform.Hardware.NetworkPresent = false;
+            Check(!net.Start() && net.Status == DriverStatus.Stopped && net.Card == null, "Ohne Netzwerkkarte bleibt net0 gestoppt");
+            OS.Shell.Execute("ifconfig");
+            Check(Last().Text == Cli.Commands.Network.NoCard, "ifconfig sagt ohne Karte, wie man mit einer startet");
+            OS.Shell.Execute("ping 10.0.2.2");
+            Check(Last().Text == Cli.Commands.Network.NoCard && !OS.Shell.Busy, "ping sagt ohne Karte dasselbe");
+
+            Platform.Hardware.NetworkPresent = true;
+            net.Start();
+            Cli.Commands.PingCommand.Clock = Transition.Milliseconds;
         }
 
         // Lässt den Scheduler laufen, bis die Bedingung gilt.
