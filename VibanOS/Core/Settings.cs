@@ -50,6 +50,17 @@ namespace VibanOS.Core
             T.Color.AccentBlue, T.Color.AccentPurple, T.Color.AccentPink, T.Color.AccentOrange, T.Color.AccentGreen, T.Color.AccentGraphite
         };
 
+        public const int DefaultSaverMinutes = 5;
+        public static int SaverMinutes = DefaultSaverMinutes;
+        public static readonly int[] SaverChoices = { 0, 1, 5, 10, 30 };
+
+        private static bool lockKeyboard;
+        internal static void SetLockKeyboard(bool locked)
+        {
+            lockKeyboard = locked;
+            ApplyKeyboard();
+        }
+
         public const string FileName = "settings.txt";
 
         // Auswahl der Auflösungen: kleiner passen die Fenster nicht, größer wird das Zeichnen ohne Grafikbeschleunigung zäh.
@@ -154,11 +165,11 @@ namespace VibanOS.Core
         private static string PathOf(User user) { return Vfs.Combine(user.HomeDirectory, FileName); }
 
         /// <summary>
-        /// Stellt die Tastatur auf die Belegung des Nutzers. Solange das Terminal ein Passwort abfragt, gilt die deutsche wie
+        /// Stellt die Tastatur auf die Belegung des Nutzers. Beim Entsperren und solange das Terminal ein Passwort abfragt, gilt die deutsche wie
         /// am Anmeldebildschirm: Sonst passte ein Passwort, das jemand mit US-Belegung setzt, bei der nächsten Anmeldung
         /// nicht mehr, denn y, z und die Sonderzeichen liegen dort anders.
         /// </summary>
-        public static void ApplyKeyboard() { Hardware.SetKeyboardLayout(GermanKeyboard || OS.Shell.Masked); }
+        public static void ApplyKeyboard() { Hardware.SetKeyboardLayout(lockKeyboard || OS.Users.Current == null || GermanKeyboard || OS.Shell.Masked); }
 
         /// <summary>
         /// Nach der Anmeldung: die Einstellungen des Nutzers übernehmen. Was in der Datei fehlt oder nicht stimmt,
@@ -169,6 +180,7 @@ namespace VibanOS.Core
         /// </summary>
         public static void Load(User user)
         {
+            SaverMinutes = DefaultSaverMinutes;
             ShowSeconds = false;
             LargeCursor = false;
             GermanKeyboard = true;
@@ -188,6 +200,12 @@ namespace VibanOS.Core
                     if (eq < 0) continue;
                     string key = line.Substring(0, eq), value = line.Substring(eq + 1);
                     if (key == "sekunden") ShowSeconds = value == "1";
+                    else if (key == "bildschirmschoner")
+                    {
+                        SaverMinutes = DefaultSaverMinutes;
+                        if (int.TryParse(value, out int minutes) && Array.IndexOf(SaverChoices, minutes) >= 0)
+                            SaverMinutes = minutes;
+                    }
                     else if (key == "grosserzeiger") LargeCursor = value == "1";
                     else if (key == "tastatur") GermanKeyboard = value != "us";
                     else if (key == "akzent") SetAccent(value);
@@ -232,6 +250,7 @@ namespace VibanOS.Core
         {
             if (user == null || !Vfs.Available) return false;
             string text = "sekunden=" + (ShowSeconds ? "1" : "0") + "\n"
+                + "bildschirmschoner=" + SaverMinutes + "\n"
                 + "grosserzeiger=" + (LargeCursor ? "1" : "0") + "\n"
                 + "tastatur=" + (GermanKeyboard ? "de" : "us") + "\n"
                 + "akzent=" + Text.Hex(T.Color.Accent, 8) + "\n"

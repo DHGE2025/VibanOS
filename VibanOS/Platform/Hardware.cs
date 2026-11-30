@@ -4,6 +4,7 @@ using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using Cosmos.Kernel.Core.Scheduler;
 using Cosmos.Kernel.HAL.Devices.Display;
+using Cosmos.Kernel.HAL.Devices.Network;
 using Cosmos.Kernel.HAL.Devices.Storage;
 using Cosmos.Kernel.HAL.DriverKit.Resources;
 using Cosmos.Kernel.System;
@@ -12,7 +13,10 @@ using Cosmos.Kernel.System.FileSystem.Fat;
 using Cosmos.Kernel.System.Graphics;
 using Cosmos.Kernel.System.Input;
 using Cosmos.Kernel.System.Input.Layouts;
+using Cosmos.Kernel.System.Network;
+using Cosmos.Kernel.System.Network.Protocols.IPv4;
 using Cosmos.Kernel.System.Storage;
+using Cosmos.Kernel.System.Timers;
 using VibanOS.Core;
 using VibanOS.Graphics;
 using VibanOS.Processes;
@@ -326,6 +330,92 @@ namespace VibanOS.Platform
             return info;
         }
 #pragma warning restore COSMOS0001
+
+        // ---- Netzwerk (VIB-23) ----
+
+        // Kennung in jedem Echo Request. COSMOS gibt dem IcmpClient jede Antwort von der Zieladresse, PingReply sortiert nach ihr.
+        private const ushort PingId = 0x5642;
+
+        private static IcmpClient ping;
+
+        /// <summary>Name und MAC der ersten Netzwerkkarte, die COSMOS gefunden hat ("e1000e", "52:54:00:12:34:56"). false: keine Karte.</summary>
+        public static bool NetworkCard(out string name, out string mac)
+        {
+            name = mac = null;
+            if (NetworkManager.DeviceCount == 0 || NetworkManager.Name == null) return false;
+            name = NetworkManager.Name;
+            MacAddress address = NetworkManager.MacAddress;
+            mac = address != null ? address.ToString() : "unbekannt";
+            return true;
+        }
+
+        public static bool NetworkLinkUp() { return NetworkManager.LinkUp; }
+
+        /// <summary>Feste IPv4-Adresse für die Karte, Adressen mit dem ersten Byte vorn. false: keine Karte.</summary>
+        public static bool SetAddress(uint address, uint mask, uint gateway)
+        {
+            try { return IPConfig.Enable(new Address4(address), new Address4(mask), new Address4(gateway)); }
+            catch (Exception) { return false; }
+        }
+
+        /// <summary>
+        /// Schickt ein Echo Request. Nummer 1 beginnt einen neuen ping: Antworten, die für den vorigen zu spät kamen, fallen weg.
+        /// Kennt COSMOS die MAC des nächsten Rechners auf dem Weg noch nicht, fragt es sie per ARP und wartet in diesem Aufruf
+        /// auf die Antwort, im Netz von QEMU wenige Millisekunden. false: keine Karte oder keine Route dorthin.
+        /// </summary>
+        // ponytail: Antwortet niemand auf ARP, wartet COSMOS in IPv4OutgoingBuffer.Send bis zu 10000 Runden und hält so lange die
+        // Kernel-Schleife an (in QEMU auf dem Mac gemessen rund 2 s je Echo). ping schickt deshalb im eigenen Netz nur an das Gateway (PingCommand). Wer andere Ziele dort braucht
+        // (Chat zwischen zwei VMs), lässt SendEcho in einem eigenen Thread laufen.
+        public static bool SendPing(uint address, ushort sequence)
+        {
+            try
+            {
+                if (sequence == 1 || ping == null)
+                {
+                    if (ping != null) ping.Dispose();
+                    ping = new IcmpClient();
+                    ping.Connect(new Address4(address));
+                }
+                ping.SendEcho(PingId, sequence);
+                return true;
+            }
+            catch (Exception) { return false; }
+        }
+
+        // COSMOS kennzeichnet die Pakete als Vorabversion (COSMOS0002). Hier werden nur Kennung und Nummer gelesen. Bricht das mit
+        // einer neuen COSMOS-Version, wirft ReceivePacket und ping meldet nur noch "Keine Antwort".
+#pragma warning disable COSMOS0002
+        /// <summary>
+        /// Ist die Antwort auf das Echo mit dieser Nummer angekommen? Wartet nicht: Mit Zeit 0 sieht COSMOS nur in seinem Puffer
+        /// nach. Verspätete Antworten auf frühere Nummern wirft es weg, sonst zählten sie für das laufende Echo.
+        /// </summary>
+        public static bool PingReply(ushort sequence)
+        {
+            try
+            {
+                IcmpPacket packet;
+                while (ping != null && (packet = ping.ReceivePacket(0)) != null)
+                {
+                    IcmpEchoReply reply = packet as IcmpEchoReply;
+                    if (reply != null && reply.IcmpId == PingId && reply.IcmpSequence == sequence) return true;
+                }
+                return false;
+            }
+            catch (Exception) { return false; }
+        }
+#pragma warning restore COSMOS0002
+
+        // ---- Interrupts (VIB-14) ----
+
+        /// <summary>
+        /// Lässt den Timer-Interrupt (IRQ0, PIT mit 100 Hz) alle ms Millisekunden tick aufrufen. tick läuft im Interrupt
+        /// und darf nur zählen. false: COSMOS hat keinen Timer (CosmosEnableTimer aus).
+        /// </summary>
+        public static bool StartTimer(Action tick, int ms)
+        {
+            if (!TimerManager.IsEnabled || !TimerManager.IsInitialized) return false;
+            return TimerManager.ScheduleRecurring(tick, TimeSpan.FromMilliseconds(ms)) != null;
+        }
 
         // ---- I/O-Ports (VIB-9) ----
 

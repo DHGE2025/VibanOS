@@ -30,6 +30,7 @@ namespace VibanOS.Gui
 
         private const int ModeColumns = 3;
         private const int SegmentWidth = 72;  // ein Feld der Auswahl Deutsch/US
+        internal const int PickSaver = 600;
         private const int RowHeight = T.Size.Field + T.Space.M;
 
         private struct Hot { public int X, Y, W, H, Action; }
@@ -95,6 +96,8 @@ namespace VibanOS.Gui
                 Settings.Background = Backgrounds[action - PickWallpaper];
             else if (action == ToggleSeconds) Settings.ShowSeconds = !Settings.ShowSeconds;
             else if (action == ToggleCursor) Settings.LargeCursor = !Settings.LargeCursor;
+            else if (action >= PickSaver && action < PickSaver + Settings.SaverChoices.Length)
+                Settings.SaverMinutes = Settings.SaverChoices[action - PickSaver];
             else if (action == PickGerman || action == PickUs)
             {
                 Settings.GermanKeyboard = action == PickGerman;
@@ -143,11 +146,14 @@ namespace VibanOS.Gui
             if (page == Display) ty = DrawDisplay(s, left, ty, inner);
             else if (page == Appearance)
             {
-                Group(s, left, ty, inner, 2);
+                Group(s, left, ty, inner, 3);
                 Label(s, "Akzentfarbe", left, ty);
                 DrawAccents(s, left + inner - T.Space.L, ty + RowHeight / 2);
                 Label(s, "Sekunden in der Menüleiste", left, ty + RowHeight);
                 Toggle(s, left + inner - T.Space.L - T.Size.ToggleWidth, ty + RowHeight, Settings.ShowSeconds, ToggleSeconds);
+                Label(s, "Bildschirmschoner", left, ty + 2 * RowHeight);
+                DrawSaverOptions(s, left + inner - T.Space.L, ty + 2 * RowHeight);
+                ty += RowHeight;
             }
             else if (page == Input)
             {
@@ -270,6 +276,24 @@ namespace VibanOS.Gui
                 }
                 s.FillCircle(cx, centerY, d, Accents[i]);
                 AddHot(cx - step / 2, centerY - step / 2, step, step, PickAccent + i);
+            }
+        }
+
+        private void DrawSaverOptions(Surface s, int right, int rowY)
+        {
+            int width = T.Size.SaverOptionWidth, height = T.Size.ToggleHeight;
+            int x = right - Settings.SaverChoices.Length * width, y = rowY + (RowHeight - height) / 2;
+            s.FillRoundRect(x, y, right - x, height, T.Radius.S, T.Color.Sunken);
+            for (int i = 0; i < Settings.SaverChoices.Length; i++)
+            {
+                int minutes = Settings.SaverChoices[i];
+                bool selected = minutes == Settings.SaverMinutes;
+                string text = minutes == 0 ? "Aus" : minutes + " min";
+                if (selected) s.FillRoundRect(x, y, width, height, T.Radius.S, T.Color.Raised);
+                s.DrawTextCentered(selected ? Fonts.Strong : Fonts.Body, text, x + width / 2,
+                    y + (height - Fonts.Body.LineHeight) / 2, selected ? T.Color.TextPrimary : T.Color.TextSecondary);
+                AddHot(x, y, width, height, PickSaver + i);
+                x += width;
             }
         }
 

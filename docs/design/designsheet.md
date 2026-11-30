@@ -13,11 +13,21 @@ So sieht es zusammengesetzt aus:
 
 ![Nutzerwahl auf dem Anmeldebildschirm](nutzerwahl.png)
 
+![Gesperrte Sitzung](sperrbildschirm.png)
+
+![Sperren über das V-Menü](sperrmenue.png)
+
+![Bildschirmschoner in den Systemeinstellungen](bildschirmschoner-einstellungen.png)
+
 ![Systemeinstellungen](einstellungen.png)
 
 ![Hintergrundauswahl](einstellungen-hintergrund.png)
 
 ![Dateien](dateien.png)
+
+![Texteditor](editor.png)
+
+![Rückfrage im Texteditor bei ungesicherten Änderungen](editor-frage.png)
 
 ## Regeln
 
@@ -128,6 +138,7 @@ Eingabefelder sind Pillen: Der Radius ist die halbe Höhe.
 | `Size.Control`, `Size.ControlGap` | 12, 8 | Durchmesser und Abstand der Fensterknöpfe |
 | `Size.DockIcon`, `Size.DockIndicator` | 48, 4 | Symbol im Dock und der Punkt „App läuft“ |
 | `Size.Field` | 30 | Höhe von Eingabefeldern und Knöpfen |
+| `Size.SaverOptionWidth` | 48 | Breite je Feld in der Auswahl für die Wartezeit des Bildschirmschoners |
 | `Size.Caret` | 2 | Breite der Einfügemarke im Eingabefeld, hoch wie eine Zeile `Fonts.Body` |
 | `Size.Row` | 24 | Zeilenhöhe in Listen und Tabellen |
 | `Size.Avatar` | 88 | Nutzerbild auf dem Anmeldebildschirm |
@@ -188,10 +199,16 @@ Fenster bewegen sich kurz und ruhig, nie verspielt. Die Werte stehen in `T.Motio
 - **Eingabefeld**: Höhe `Size.Field`, Pillenform, 1-px-Rahmen. Platzhalter in `TextSecondary`. Die Einfügemarke in `Accent` wie im Terminal, `Size.Caret` breit, blinkt im Takt `Motion.Blink`. Im leeren Feld steht sie direkt vor dem Platzhalter, sonst hinter dem letzten Zeichen oder Punkt. Nimmt das Feld gerade nichts an (Nutzerwahl offen, Sperre nach Fehlversuchen), fehlt sie.
 - **Systemeinstellungen** (`Gui/SettingsWindow.cs`): links eine Seitenleiste in `TitleBar`, Breite `Size.Sidebar`, die gewählte Seite als Fläche in `Accent` mit Radius `S`. Rechts der Seitentitel in `Fonts.Display`, darunter Gruppen in `Grouped` mit Radius `M` und Rahmen, Zeilen von `Size.Field` + `Space.M`, getrennt durch `Separator`. Beschriftung links in `Fonts.Body`, das Bedienelement rechtsbündig mit Abstand `L`. Eine Meldung steht unter dem Inhalt der Seite: ein Fehler in `Danger`, ein Hinweis in `Warning`.
 - **Hintergrundauswahl**: Drei Karten in `Grouped` mit Radius `M`, Abstand und Innenrand `Space.S`. Die Vorschau nutzt Radius `S`, darunter steht der Name in einer Zeile von `Size.Row`. Die gewählte Karte steht in `Accent` mit Text in `TextOnAccent`.
-- **Dateien** (`Gui/FilesWindow.cs`): dieselbe Seitenleiste mit den Orten. Rechts oben eine Leiste von `Size.Field` + 2 × `Space.S` mit Zurück-Knopf und „Neuer Ordner“ in `Raised`, Radius `S`. Ist eine Zeile gewählt, stehen links davon „Umbenennen“ und „Löschen“, so breit wie ihre Beschriftung plus 2 × `Space.M`, mit Abstand `Space.S`. Beim Umbenennen steht an der Stelle des Namens ein Feld in `Sunken` mit Rahmen in `Border`, Radius `S`, `Space.XS` niedriger als die Zeile, die Einfügemarke in `Accent` steht still wie im Terminal und lässt sich mit den Pfeiltasten verschieben. Passt der Name nicht hinein, zeigt das Feld den Ausschnitt um die Marke. Die Rückfrage vor dem Löschen ersetzt die Statuszeile: links die Frage in `TextPrimary`, rechts „Abbrechen“ in `Raised` und „Löschen“ in `Danger` mit Text in `TextOnAccent`, beide `Size.Row` hoch. Rot, weil sich Löschen nicht rückgängig machen lässt. Bei einer Systemdatei (etwa `settings.txt`) kommt stattdessen eine Warnung: Die Liste wird mit `Scrim` abgedunkelt, darüber mittig eine Tafel in `TitleBar` mit Rahmen in `Border`, Radius `M`, Fensterschatten, höchstens 340 breit, Innenrand `Space.L`. Oben „ACHTUNG: SYSTEMDATEI“ in `Fonts.Caption` und `Warning`, darunter die Frage in `Fonts.Strong`, die Erklärung umbrochen in `TextSecondary`, unten rechts „Abbrechen“ in `Raised` und „Löschen“ in `Danger` oder „Umbenennen“ in `Accent`, beide `Size.Field` hoch. Darunter die Liste in Zeilen von `Size.Row`, jede zweite in `Grouped`, die gewählte in `Accent`. Die Vorschau einer Datei steht in `Fonts.Mono` auf `Sunken` wie im Terminal und bricht lange Zeilen genauso um. Die Spalte „Art“ nennt nur Endungen bis vier Zeichen, damit sie in ihre Breite passt. Unten eine Statuszeile in `TextSecondary`, Meldungen dort in `Danger`. Ein leerer Ordner und eine leere Datei sagen das mittig in `TextTertiary`.
+- **Dateien** (`Gui/FilesWindow.cs`): dieselbe Seitenleiste mit den Orten. Rechts oben eine Leiste von `Size.Field` + 2 × `Space.S` mit Zurück-Knopf und „Neuer Ordner“ in `Raised`, Radius `S`. Ist eine Zeile gewählt, stehen links davon „Umbenennen“ und „Löschen“, so breit wie ihre Beschriftung plus 2 × `Space.M`, mit Abstand `Space.S`. Beim Umbenennen steht an der Stelle des Namens ein Feld in `Sunken` mit Rahmen in `Border`, Radius `S`, `Space.XS` niedriger als die Zeile, die Einfügemarke in `Accent` steht still wie im Terminal und lässt sich mit den Pfeiltasten verschieben. Passt der Name nicht hinein, zeigt das Feld den Ausschnitt um die Marke. Die Rückfrage vor dem Löschen ersetzt die Statuszeile: links die Frage in `TextPrimary`, rechts „Abbrechen“ in `Raised` und „Löschen“ in `Danger` mit Text in `TextOnAccent`, beide `Size.Row` hoch. Rot, weil sich Löschen nicht rückgängig machen lässt. Bei einer Systemdatei (etwa `settings.txt`) kommt stattdessen eine Warnung: Die Liste wird mit `Scrim` abgedunkelt, darüber mittig eine Tafel in `TitleBar` mit Rahmen in `Border`, Radius `M`, Fensterschatten, höchstens 340 breit, Innenrand `Space.L`. Oben „ACHTUNG: SYSTEMDATEI“ in `Fonts.Caption` und `Warning`, darunter die Frage in `Fonts.Strong`, die Erklärung umbrochen in `TextSecondary`, unten rechts „Abbrechen“ in `Raised` und „Löschen“ in `Danger` oder „Umbenennen“ in `Accent`, beide `Size.Field` hoch. Darunter die Liste in Zeilen von `Size.Row`, jede zweite in `Grouped`, die gewählte in `Accent`. Ein Doppelklick oder Eingabe öffnet eine Datei im Texteditor, die Leertaste zeigt sie wie Quick Look in der Vorschau. Die Vorschau einer Datei steht in `Fonts.Mono` auf `Sunken` wie im Terminal und bricht lange Zeilen genauso um. Die Spalte „Art“ nennt nur Endungen bis vier Zeichen, damit sie in ihre Breite passt. Unten eine Statuszeile in `TextSecondary`, Meldungen dort in `Danger`. Ein leerer Ordner und eine leere Datei sagen das mittig in `TextTertiary`.
+- **Texteditor** (`Gui/EditorWindow.cs`): oben eine Leiste wie in Dateien (`Size.Field` + 2 × `Space.S`), links der Dateiname in `Fonts.Strong`, dahinter „· bearbeitet“ in `TextSecondary`, solange etwas ungesichert ist. Rechts „Neu“ und „Sichern“ in `Raised` mit Rahmen, Radius `S`, so breit wie ihre Beschriftung plus 2 × `Space.M`, Abstand `Space.S`. Beim Sichern einer neuen Datei steht links „Sichern als“ in `TextSecondary` und ein Eingabefeld als Pille in `Sunken` mit Rahmen, die Einfügemarke in `Accent` steht still. Darunter der Text in `Fonts.Mono` auf `Sunken` wie im Terminal, Rand `L` seitlich und `M` oben, lange Zeilen brechen um, die Einfügemarke ist ein Strich von `Size.Caret` in `Accent`. Unten die Statuszeile wie in Dateien: Zeile, Spalte und Zahl der Zeilen in `TextSecondary`, „Gesichert“ in `Success`, Fehler in `Danger`. Vor dem Verwerfen ungesicherter Änderungen kommt eine Tafel wie die Warnung in Dateien: Text mit `Scrim` abgedunkelt, oben „UNGESICHERTE ÄNDERUNGEN“ in `Fonts.Caption` und `Warning`, links „Nicht sichern“, rechts „Abbrechen“ in `Raised` und „Sichern“ in `Accent`. Im Dock ein Blatt mit Textzeilen und einer Einfügemarke in `Accent`.
+- **Sperrbildschirm**: Der aktuelle Hintergrund wird mit `Scrim` abgedunkelt. Datum und Uhrzeit stehen in `Fonts.Display`. Nutzerbild, Passwortfeld und Fehlermeldungen folgen der Anmeldung.
+- **Bildschirmschoner**: Nach der gewählten Zeit deckt `Shadow` den Bildschirm schwarz ab. Eine Eingabe zeigt wieder das Passwortfeld. Die Wartezeit ist eine breite Auswahl im Bereich Erscheinungsbild.
+- **V-Menü**: Klick auf das Logo öffnet unter der Menüleiste eine Tafel in `TitleBar` mit Radius `M` und Rahmen in `Border`. In der Zeile stehen die Aktion in `Fonts.Body` und das Kürzel in `Fonts.Caption`.
 - **Schalter**: Pille `Size.ToggleWidth` × `Size.ToggleHeight`, an in `Accent`, aus in `Track`, weißer Knopf (`TextOnAccent`).
 - **Auswahl** (zwei Felder, z. B. Deutsch/US): Pille in `Sunken`, das gewählte Feld in `Raised` und `Fonts.Strong`, das andere in `TextSecondary`.
 - **Auflösungen**: Felder in drei Spalten, Höhe `Size.Field`, Radius `S`. Die aktuelle Auflösung in `Accent`, die übrigen in `Grouped` mit Rahmen.
+
+Die Bilder der Sitzungssperre schreibt Preview als `sperrbildschirm.png`, `sperrmenue.png` und `bildschirmschoner-einstellungen.png`.
 
 ## Nicht vorgesehen
 
@@ -204,4 +221,4 @@ Fenster bewegen sich kurz und ruhig, nie verspielt. Die Werte stehen in `T.Motio
 dotnet run --project tools/Preview
 ```
 
-Das schreibt die Bilder nach `preview/`. Nach einer Änderung am Design `designsheet.png`, `4-schreibtisch.png` (als `schreibtisch.png`), `1-anmeldung.png` (als `anmeldung.png`), `5-minimieren.png` (als `minimieren.png`), `6-einstellungen.png` (als `einstellungen.png`) und `einstellungen-hintergrund.png` von dort nach `docs/design/` kopieren.
+Das schreibt die Bilder nach `preview/`. Nach einer Änderung am Design `designsheet.png`, `4-schreibtisch.png` (als `schreibtisch.png`), `1-anmeldung.png` (als `anmeldung.png`), `5-minimieren.png` (als `minimieren.png`), `6-einstellungen.png` (als `einstellungen.png`), `9-dateien.png` (als `dateien.png`), `9-editor.png` (als `editor.png`), `9-editor-frage.png` (als `editor-frage.png`) und `einstellungen-hintergrund.png` von dort nach `docs/design/` kopieren.

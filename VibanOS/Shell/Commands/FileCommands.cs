@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using VibanOS.Core;
 using VibanOS.FileSystem;
+using VibanOS.Gui;
 using VibanOS.Platform;
 using VibanOS.Users;
 
@@ -45,9 +46,12 @@ namespace VibanOS.Cli.Commands
         }
 
         /// <summary>Nimmt ein vorangestelltes -r aus den Argumenten (rm -r, cp -r). true: Es war da.</summary>
-        protected static bool Recursive(ref string[] args)
+        protected static bool Recursive(ref string[] args) { return Flag(ref args, "-r", "-R"); }
+
+        /// <summary>Nimmt ein vorangestelltes a oder b aus den Argumenten (ls -l). true: Es war da.</summary>
+        protected static bool Flag(ref string[] args, string a, string b)
         {
-            if (args.Length == 0 || (args[0] != "-r" && args[0] != "-R")) return false;
+            if (args.Length == 0 || (args[0] != a && args[0] != b)) return false;
             string[] rest = new string[args.Length - 1];
             for (int i = 0; i < rest.Length; i++) rest[i] = args[i + 1];
             args = rest;
@@ -58,18 +62,27 @@ namespace VibanOS.Cli.Commands
     public class LsCommand : FileCommand
     {
         public override string Name { get { return "ls"; } }
-        public override string Description { get { return "Inhalt des aktuellen Ordners anzeigen"; } }
+        public override string Description { get { return "Inhalt des aktuellen Ordners anzeigen, mit -l Rechte, Besitzer und Gruppe"; } }
 
         public override void Execute(string[] args, Shell shell)
         {
+            bool details = Flag(ref args, "-l", "-L");
             string path = Target(args, shell, Access.Read);
             if (path == null) return;
             if (!Directory.Exists(path)) { shell.Error("Ordner nicht gefunden: " + path); return; }
             string[] dirs = Directory.GetDirectories(path);
             string[] files = Directory.GetFiles(path);
-            for (int i = 0; i < dirs.Length; i++) shell.WriteLine(Vfs.NameOf(dirs[i]) + Vfs.Separator);
-            for (int i = 0; i < files.Length; i++) shell.WriteLine(Vfs.NameOf(files[i]));
+            for (int i = 0; i < dirs.Length; i++) shell.WriteLine(Details(details, true, path, dirs[i]) + Vfs.NameOf(dirs[i]) + Vfs.Separator);
+            for (int i = 0; i < files.Length; i++) shell.WriteLine(Details(details, false, path, files[i]) + Vfs.NameOf(files[i]));
             if (dirs.Length + files.Length == 0) shell.WriteLine("(leer)", LineStyle.Muted);
+        }
+
+        // ls -l: "-rw-r--r-- antonio  users    ", die Rechte kommen aus FileModes und kosten keinen Zugriff auf die Platte.
+        private static string Details(bool details, bool folder, string path, string entry)
+        {
+            if (!details) return "";
+            FileRights mode = FileModes.Of(Vfs.Combine(path, Vfs.NameOf(entry)));
+            return FileModes.Show(folder, mode.Bits) + " " + Text.Pad(mode.Owner, 8) + " " + Text.Pad(mode.Group, 8) + " ";
         }
     }
 
@@ -100,6 +113,7 @@ namespace VibanOS.Cli.Commands
             if (path == null) return;
             if (Directory.Exists(path) || File.Exists(path)) { shell.Error("Gibt es schon: " + path); return; }
             Directory.CreateDirectory(path);
+            FileModes.Created(path, true);
         }
     }
 
@@ -115,6 +129,7 @@ namespace VibanOS.Cli.Commands
             if (path == null) return;
             if (Directory.Exists(path) || File.Exists(path)) { shell.Error("Gibt es schon: " + path); return; }
             File.Create(path).Close();
+            FileModes.Created(path, false);
         }
     }
 
@@ -129,7 +144,8 @@ namespace VibanOS.Cli.Commands
             string path = Target(args, shell, Access.Read);
             if (path == null) return;
             if (!File.Exists(path)) { shell.Error("Datei nicht gefunden: " + path); return; }
-            shell.WriteLine(File.ReadAllText(path));
+            string text = File.ReadAllText(path);
+            if (text != "") shell.WriteLine(text); // Eine leere Datei hat keine Zeile, wie bei <.
         }
     }
 
@@ -143,10 +159,32 @@ namespace VibanOS.Cli.Commands
         {
             // Ohne Text bliebe eine leere Datei zurück. Wer das will, schreibt ausdrücklich "".
             if (args.Length < 2) { shell.Error("Aufruf: " + Usage); return; }
-            string path = Target(new[] { args[0] }, shell, Access.Write);
+            string path = Target(new[] { args[0] }, shell, Access.Modify);
             if (path == null) return;
             if (Directory.Exists(path)) { shell.Error("Das ist ein Ordner: " + path); return; }
+            bool fresh = !File.Exists(path);
             File.WriteAllText(path, Shell.Join(args, 1));
+            if (fresh) FileModes.Created(path, false);
+        }
+    }
+
+    /// <summary>
+    /// Öffnet eine Datei im Texteditor (VIB-29). Eine Datei, die es noch nicht gibt, entsteht erst beim Sichern, wie bei vi.
+    /// Der Befehl prüft nur vorab, ob das klappen kann, gelesen und gesichert wird im Editor.
+    /// </summary>
+    public class EditCommand : FileCommand
+    {
+        public override string Name { get { return "edit"; } }
+        public override string Usage { get { return "edit <datei>"; } }
+        public override string Description { get { return "Datei im Texteditor öffnen, eine neue entsteht beim Sichern"; } }
+
+        public override void Execute(string[] args, Shell shell)
+        {
+            string path = Target(args, shell, Access.Read);
+            if (path == null) return;
+            if (Directory.Exists(path)) { shell.Error("Das ist ein Ordner: " + path); return; }
+            if (!File.Exists(path) && !Vfs.CanAccess(OS.Users.Current, path, Access.Write)) { shell.Error("Zugriff verweigert: " + path); return; }
+            EditorWindow.Request(path);
         }
     }
 
@@ -171,7 +209,7 @@ namespace VibanOS.Cli.Commands
             else if (Directory.GetFiles(path).Length + Directory.GetDirectories(path).Length > 0) shell.Error("Ordner ist nicht leer: " + path + ". Mit 'rm -r' samt Inhalt löschen.");
             // Sonst stünde die Shell danach in einem Ordner, den es nicht mehr gibt.
             else if (string.Equals(path, shell.CurrentDirectory, StringComparison.OrdinalIgnoreCase)) shell.Error("Das ist der aktuelle Ordner. Erst mit 'cd ..' hinausgehen.");
-            else Directory.Delete(path);
+            else { Directory.Delete(path); FileModes.Forget(path); }
         }
 
         // rm -r: Die Arbeit läuft in Schritten (RemoveJob), Execute kehrt sofort zurück.
@@ -190,13 +228,13 @@ namespace VibanOS.Cli.Commands
         private static void DeleteFile(string path, Shell shell)
         {
             string warning = Vfs.SystemFile(path);
-            if (warning == null) { File.Delete(path); return; }
+            if (warning == null) { File.Delete(path); FileModes.Forget(path); return; }
             shell.WriteLine("Achtung, Systemdatei: " + warning);
             shell.Ask(path + " trotzdem löschen? Zum Bestätigen 'ja' eingeben: ", false, answer =>
             {
                 if (answer != "ja") { shell.WriteLine("Abgebrochen."); return; }
                 // Zwischen Frage und Antwort kann sie in der App Dateien schon gelöscht worden sein.
-                if (File.Exists(path)) File.Delete(path);
+                if (File.Exists(path)) { File.Delete(path); FileModes.Forget(path); }
             });
         }
     }
@@ -219,7 +257,8 @@ namespace VibanOS.Cli.Commands
             if (args.Length != 2) { shell.Error("Aufruf: " + Usage + " (Namen mit Leerzeichen in Anführungszeichen)"); return false; }
             from = Target(new[] { args[0] }, shell, source);
             if (from == null) return false;
-            to = Target(new[] { args[1] }, shell, Access.Write);
+            // In einen Ordner hinein braucht es w an diesem Ordner, nicht an dem darüber: Den neuen Namen darin prüft es unten.
+            to = Target(new[] { args[1] }, shell, Directory.Exists(Vfs.Resolve(shell.CurrentDirectory, args[1])) ? Access.Execute : Access.Write);
             if (to == null) return false;
             if (!File.Exists(from) && !Directory.Exists(from)) { shell.Error("Nicht gefunden: " + from); return false; }
             // FAT unterscheidet Groß- und Kleinschreibung nicht: "mv a.txt A.txt" träfe dieselbe Datei.
@@ -266,7 +305,7 @@ namespace VibanOS.Cli.Commands
                 shell.Start(new CopyJob(from, to));
                 return;
             }
-            try { File.Copy(from, to, false); }
+            try { File.Copy(from, to, false); FileModes.Copied(from, to, false, true); }
             catch (Exception)
             {
                 // Kein halbes Ziel zurücklassen, etwa wenn die Platte voll ist. Das Ziel gab es vorher nicht (Paths),
@@ -288,7 +327,7 @@ namespace VibanOS.Cli.Commands
             string from, to;
             if (!Paths(args, shell, Access.Write, out from, out to)) return;
             if (Vfs.IsFixed(from)) { shell.Error("Das braucht das System an seinem Platz: " + from); return; }
-            if (File.Exists(from)) { File.Move(from, to); return; }
+            if (File.Exists(from)) { File.Move(from, to); FileModes.Moved(from, to); return; }
             // Unter seinem FAT-Kurznamen (daten ist auch DATEN~1) erkennen die Prüfungen hier denselben Ordner nicht wieder.
             // 'mv /daten /DATEN~1/innen' schöbe ihn in sich selbst, und der Treiber ließe ihn dann verschwinden.
             if (from.IndexOf('~') >= 0 || to.IndexOf('~') >= 0) { shell.Error("Ordner verschiebt mv nicht über einen Pfad mit ~. Bitte die langen Namen verwenden."); return; }
@@ -296,6 +335,70 @@ namespace VibanOS.Cli.Commands
             if (Text.HasPrefix(shell.CurrentDirectory.ToLowerInvariant() + Vfs.Separator, inside)) { shell.Error("Darin steht gerade die Shell. Erst mit 'cd' hinausgehen."); return; }
             if (Text.HasPrefix(to.ToLowerInvariant() + Vfs.Separator, inside)) { shell.Error("Ein Ordner passt nicht in sich selbst."); return; }
             Directory.Move(from, to);
+            FileModes.Moved(from, to);
+        }
+    }
+
+    /// <summary>Gemeinsame Basis von chmod und chown (VIB-18): Pfad auflösen, prüfen, ob es ihn gibt, Rechte setzen.</summary>
+    public abstract class ModeCommand : Command
+    {
+        protected string Existing(string name, Shell shell)
+        {
+            if (!Vfs.Available) { shell.Error("Kein Dateisystem eingebunden."); return null; }
+            string path = Vfs.Resolve(shell.CurrentDirectory, name);
+            // Wie bei den Dateibefehlen: Wer nicht hinkommt, erfährt auch nicht, ob es den Eintrag gibt.
+            if (!Vfs.CanChange(OS.Users.Current, path)) { shell.Error("Zugriff verweigert: " + path); return null; }
+            if (!File.Exists(path) && !Directory.Exists(path)) { shell.Error("Nicht gefunden: " + path); return null; }
+            return path;
+        }
+
+        protected static void Apply(string path, FileRights mode, Shell shell)
+        {
+            if (!FileModes.Set(path, mode)) shell.Error("Die Rechte ließen sich nicht speichern, sie gelten nur bis zum Neustart.");
+            shell.WriteLine(FileModes.Show(Directory.Exists(path), mode.Bits) + " " + mode.Owner + " " + mode.Group + " " + path);
+        }
+    }
+
+    public class ChmodCommand : ModeCommand
+    {
+        public override string Name { get { return "chmod"; } }
+        public override string Usage { get { return "chmod <rechte> <name>"; } }
+        public override string Description { get { return "Rechte ändern, oktal für Besitzer, Gruppe, andere (r=4, w=2, x=1), etwa 640"; } }
+
+        public override void Execute(string[] args, Shell shell)
+        {
+            int bits;
+            if (args.Length != 2 || !FileModes.ParseBits(args[0], out bits))
+            {
+                shell.Error("Aufruf: " + Usage + " mit drei Ziffern von 0 bis 7, etwa 'chmod 640 notizen.txt'.");
+                return;
+            }
+            string path = Existing(args[1], shell);
+            if (path == null) return;
+            FileRights mode = FileModes.Of(path);
+            Apply(path, new FileRights(mode.Owner, mode.Group, bits), shell);
+        }
+    }
+
+    public class ChownCommand : ModeCommand
+    {
+        public override string Name { get { return "chown"; } }
+        public override string Usage { get { return "chown <nutzer>[:<gruppe>] <name>"; } }
+        public override string Description { get { return "Besitzer und Gruppe einer Datei oder eines Ordners ändern"; } }
+        public override Permission Required { get { return Permission.UserManage; } }
+
+        public override void Execute(string[] args, Shell shell)
+        {
+            if (args.Length != 2) { shell.Error("Aufruf: " + Usage + " (Namen mit Leerzeichen in Anführungszeichen)"); return; }
+            string owner = args[0], group = null;
+            int colon = owner.IndexOf(':');
+            if (colon >= 0) { group = owner.Substring(colon + 1); owner = owner.Substring(0, colon); }
+            if (OS.Users.Find(owner) == null) { shell.Error("Unbekannter Nutzer: " + owner); return; }
+            if (group != null && OS.Users.FindGroup(group) == null) { shell.Error("Unbekannte Gruppe: " + group); return; }
+            string path = Existing(args[1], shell);
+            if (path == null) return;
+            FileRights mode = FileModes.Of(path);
+            Apply(path, new FileRights(owner, group ?? mode.Group, mode.Bits), shell);
         }
     }
 
@@ -335,6 +438,7 @@ namespace VibanOS.Cli.Commands
 
                 // Die Nutzer gab es bisher nur im Arbeitsspeicher. Jetzt bekommen sie ihre Ordner und die Nutzerdatei.
                 for (int i = 0; i < OS.Users.All.Count; i++) Directory.CreateDirectory(OS.Users.All[i].HomeDirectory);
+                FileModes.Load(); // Die Home-Ordner bekommen 700, und die Rechtedatei entsteht.
                 shell.CurrentDirectory = OS.Users.Current.HomeDirectory;
                 shell.WriteLine("Festplatte eingerichtet und unter " + Vfs.Root + " eingebunden.");
                 if (!OS.Users.Save()) shell.Error("Die Nutzerdatei ließ sich nicht schreiben. Nutzer gelten nur bis zum Neustart.");
@@ -449,6 +553,7 @@ namespace VibanOS.Cli.Commands
                 }
                 Directory.Delete(path);
             }
+            FileModes.Forget(path);
             removed++;
             if (removed < tree.Count) return false;
             shell.WriteLine("Gelöscht: " + tree.Root + tree.Content + ".");
@@ -598,6 +703,8 @@ namespace VibanOS.Cli.Commands
             {
                 Directory.CreateDirectory(to);
                 created.Add(to);
+                // Der kopierte Ordner gehört dem, der kopiert. Sein Inhalt erbt das, außer wo die Quelle eigene Rechte hat.
+                FileModes.Copied(from, to, true, copied == 0);
                 copied++;
                 return null;
             }
@@ -605,6 +712,7 @@ namespace VibanOS.Cli.Commands
             input = File.OpenRead(from);
             output = File.Create(to);
             created.Add(to);
+            FileModes.Copied(from, to, false, false);
             return null;
         }
 
@@ -640,6 +748,7 @@ namespace VibanOS.Cli.Commands
                     }
                     Directory.Delete(path);
                 }
+                FileModes.Forget(path);
             }
             catch (Exception e)
             {

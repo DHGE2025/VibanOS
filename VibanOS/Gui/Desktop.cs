@@ -117,6 +117,21 @@ namespace VibanOS.Gui
         private Surface wallpaper;
         private Surface scene;
         private readonly LoginScreen login = new LoginScreen();
+        private readonly LoginScreen lockScreen = new LoginScreen();
+        private bool screenSaver;
+        private long lastInput;
+        private bool systemMenu;
+        private const string LockLabel = "Bildschirm sperren";
+        private const string LockShortcut = "F8";
+        private const int MenuLogoSize = T.Size.MenuBar - 3 * T.Space.XS;
+        private const int SystemMenuTop = T.Size.MenuBar + T.Space.XS;
+        private const int SystemMenuHeight = T.Size.Field + 2 * T.Space.XS;
+
+        internal bool SessionLocked { get { return lockScreen.SessionUser != null; } }
+        private static int SystemMenuWidth
+        {
+            get { return Fonts.Body.Measure(LockLabel) + Fonts.Caption.Measure(LockShortcut) + 3 * T.Space.M; }
+        }
 
         /// <summary>Der Anmeldebildschirm. Der Selbsttest fragt darüber, ob die Nutzerwahl offen ist.</summary>
         public LoginScreen Login { get { return login; } }
@@ -172,6 +187,7 @@ namespace VibanOS.Gui
         public Desktop(int width, int height)
         {
             login.Clock = () => Clock(); // auch eine später eingesetzte Uhr (Selbsttest) gilt für die Anmeldung
+            lockScreen.Clock = () => Clock();
             wallpaper = new Surface(width, height);
             scene = new Surface(width, height);
             PaintWallpaper();
@@ -285,8 +301,28 @@ namespace VibanOS.Gui
 
         public void OnKey(Key key, char c)
         {
+            lastInput = Clock();
+            if (screenSaver) { WakeSaver(); return; }
+            if (SessionLocked)
+            {
+                lockScreen.OnKey(key, c);
+                if (!SessionLocked)
+                {
+                    Settings.SetLockKeyboard(false);
+                    Redraw();
+                }
+                OS.Changed = true;
+                return;
+            }
+
             VibanOS.Users.User was = OS.Users.Current;
             if (Locked) login.OnKey(key, c);
+            else if (key == Key.F8) { LockSession(false); return; }
+            else if (systemMenu)
+            {
+                if (key == Key.Escape) { systemMenu = false; OS.Changed = true; }
+                return;
+            }
             else if (Active != null) Active.OnKey(key, c);
             // Gerade an- oder abgemeldet oder mit su oder login den Nutzer gewechselt: Akzentfarbe, Uhr, Tastatur und
             // Auflösung des Nutzers übernehmen, nach der Abmeldung die Grundwerte. Sonst tippte der Nächste sein Passwort
@@ -297,9 +333,34 @@ namespace VibanOS.Gui
             OS.Changed = true;
         }
 
+        private void LockSession(bool saver)
+        {
+            systemMenu = false;
+            screenSaver = saver;
+            lockScreen.SetSessionUser(OS.Users.Current);
+            Settings.SetLockKeyboard(true);
+            // Zug und Einrasten enden an der aktuellen Lage des Fensters.
+            dragging = resizing = snapPartner = null;
+            snapEdges = 0;
+            shape = ArrowShape;
+            Redraw();
+        }
+
+        private void WakeSaver()
+        {
+            screenSaver = false;
+            lockScreen.Appear();
+            Redraw();
+        }
+
         public void OnMouse(int x, int y, bool down)
         {
             bool pressed = down && !mouseDown;
+            if (x != mouseX || y != mouseY || down != mouseDown)
+            {
+                lastInput = Clock();
+                if (screenSaver) WakeSaver();
+            }
             mouseX = x;
             mouseY = y;
             mouseDown = down;
@@ -311,6 +372,8 @@ namespace VibanOS.Gui
                 shape = ArrowShape;
                 return;
             }
+
+            if (SessionLocked) return;
 
             // Erst an die Stelle der Maus, dann loslassen: Bewegung und Loslassen können im selben Durchlauf ankommen,
             // das Fenster bliebe sonst einen Schritt hinter der Maus zurück.
@@ -333,6 +396,20 @@ namespace VibanOS.Gui
         // Ein Klick: Dock, Fensterrand, Fensterknopf, Titelleiste oder Inhalt.
         private void Press(int x, int y)
         {
+            if (y < T.Size.MenuBar && x >= T.Space.S && x < T.Space.L + MenuLogoSize + T.Space.S)
+            {
+                systemMenu = !systemMenu;
+                OS.Changed = true;
+                return;
+            }
+            if (systemMenu)
+            {
+                systemMenu = false;
+                OS.Changed = true;
+                if (x >= T.Space.S && x < T.Space.S + SystemMenuWidth &&
+                    y >= SystemMenuTop && y < SystemMenuTop + SystemMenuHeight) LockSession(false);
+                return;
+            }
             int icon = DockIconAt(x, y);
             if (icon >= 0) { Open(icon); return; }
             // Ein Klick auf den Rand des Docks trifft kein Fenster darunter.
@@ -344,7 +421,8 @@ namespace VibanOS.Gui
                 if (edge != 0) { StartResize(w, edge, x, y); return; }
                 if (!w.Contains(x, y)) continue;
                 int control = w.ControlAt(x, y);
-                if (control == Window.CloseButton) { Close(w); return; }
+                // Der Editor fragt bei ungesicherten Änderungen erst nach und schließt sich danach selbst (CloseRequested).
+                if (control == Window.CloseButton) { if (w.AskClose()) Close(w); else Focus(w); return; }
                 if (control == Window.MinimizeButton) { Minimize(w); return; }
                 if (control == Window.ZoomButton && w.CanZoom) { Zoom(w); return; }
                 Focus(w);
@@ -499,14 +577,16 @@ namespace VibanOS.Gui
             string name;
             if (icon == Icons.Files) { w = new FilesWindow(); name = "dateien"; }
             else if (icon == Icons.Terminal) { w = new TerminalWindow(); name = "terminal"; }
+            else if (icon == Icons.Editor) { w = new EditorWindow(); name = "editor"; }
             else if (icon == Icons.Activity) { w = new ActivityWindow(); name = "aktivität"; }
             else if (icon == Icons.Settings) { w = new SettingsWindow(); name = "optionen"; } // ps zeigt Namen bis 10 Zeichen
             else { w = new AboutWindow(); name = "info"; }
             // Jede offene App ist ein Prozess, sonst fehlt sie in ps und in der Aktivitätsanzeige.
             w.Process = OS.Processes.Start(new AppProcess(name));
             // Neue Fenster leicht versetzt, damit sie sich nicht genau überdecken. Das Terminal steht vorn,
-            // Dateien (ganz links im Dock) bekommt den letzten Platz.
-            int slot = icon == Icons.Files ? Icons.Count - 1 : icon - Icons.Terminal;
+            // Dateien (ganz links im Dock) bekommt den letzten Platz. Der Editor kam später dazu (VIB-29): Er steht links
+            // oben vor allen, damit die übrigen ihre Plätze behalten und er nicht genau über Dateien aufgeht.
+            int slot = icon == Icons.Files ? 4 : icon == Icons.Editor ? -1 : icon > Icons.Editor ? icon - Icons.Terminal - 1 : icon - Icons.Terminal;
             w.X = (scene.Width - w.Width) / 2 + (slot - 1) * T.Space.XXL * 3;
             w.Y = T.Size.MenuBar + T.Space.XL + slot * T.Space.XXL;
             // Auf einem kleinen Bildschirm bleiben Fensterknöpfe und Zeilenanfänge sichtbar.
@@ -612,12 +692,13 @@ namespace VibanOS.Gui
         {
             // Uhr und Live-Fenster ändern sich ohne Eingabe.
             DateTime now = DateTime.Now;
+            ms = Clock();
             if (now.Minute != lastMinute) { lastMinute = now.Minute; OS.Changed = true; }
             if (now.Second != lastSecond)
             {
                 lastSecond = now.Second;
-                if (Settings.ShowSeconds && !Locked) OS.Changed = true;
-                for (int i = 0; i < windows.Count; i++)
+                if (Settings.ShowSeconds && !Locked && !SessionLocked) OS.Changed = true;
+                for (int i = 0; !SessionLocked && i < windows.Count; i++)
                     if (windows[i].Live) OS.Changed = true;
             }
             // Wurde der Prozess einer App beendet (kill, Signal), geht ihr Fenster zu, auch wenn es im Dock liegt.
@@ -625,15 +706,42 @@ namespace VibanOS.Gui
             {
                 Process p = apps[i] != null ? apps[i].Process : null;
                 if (p != null && (p.State == ProcessState.Terminated || OS.Processes.Get(p.Id) != p)) Close(apps[i]);
+                else if (apps[i] != null && apps[i].CloseRequested) Close(apps[i]);
+            }
+            // 'edit' im Terminal und ein Doppelklick in Dateien melden eine Datei für den Editor an (VIB-29).
+            string edit = EditorWindow.TakeRequest();
+            if (edit != null && !Locked && !SessionLocked)
+            {
+                Open(Icons.Editor);
+                EditorWindow editor = apps[Icons.Editor] as EditorWindow;
+                if (editor != null) editor.OpenPath(edit);
             }
             if (Locked && login.LockExpired(now)) OS.Changed = true;
             if (!wasLocked && Locked) login.Appear();
-            if (Locked && login.NeedsFrame(Clock())) OS.Changed = true;
-            if (wasLocked && !Locked && windows.Count == 0) Open(Icons.Terminal);
+            if (Locked && login.NeedsFrame(ms)) OS.Changed = true;
+            if (wasLocked && !Locked)
+            {
+                lastInput = ms;
+                if (windows.Count == 0) Open(Icons.Terminal);
+            }
             wasLocked = Locked;
 
+            if (SessionLocked && lockScreen.SessionUser != OS.Users.Current)
+            {
+                lockScreen.SetSessionUser(OS.Users.Current);
+                if (Locked)
+                {
+                    screenSaver = false;
+                    Settings.SetLockKeyboard(false);
+                }
+                Redraw();
+            }
+            if (!Locked && !SessionLocked && Settings.SaverMinutes > 0 && ms - lastInput >= Settings.SaverMinutes * 60000L)
+                LockSession(true);
+            if (SessionLocked && !screenSaver && (lockScreen.LockExpired(now) || lockScreen.NeedsFrame(ms)))
+                OS.Changed = true;
+
             // Laufende Animationen brauchen jedes Mal ein neues Bild, auch das erste nach ihrem Ende.
-            ms = Clock();
             for (int i = transitions.Count - 1; i >= 0; i--)
             {
                 transitions[i].Step(ms);
@@ -690,7 +798,7 @@ namespace VibanOS.Gui
             if (hit)
             {
                 front.CopyRect(scene, drawnX, drawnY, size, size);
-                DrawCursor(front, cursorX, cursorY, shape);
+                if (!screenSaver) DrawCursor(front, cursorX, cursorY, shape);
             }
             if (moved)
             {
@@ -717,6 +825,12 @@ namespace VibanOS.Gui
                 login.Draw(scene);
                 return;
             }
+            if (SessionLocked)
+            {
+                if (screenSaver) scene.FillRect(0, 0, scene.Width, scene.Height, T.Color.Shadow);
+                else lockScreen.Draw(scene);
+                return;
+            }
             for (int i = 0; i < windows.Count; i++)
             {
                 if (windows[i] == dragging && snapEdges != 0) DrawSnapPreview();
@@ -729,6 +843,7 @@ namespace VibanOS.Gui
             // Was geht, liegt obenauf: Beim Minimieren taucht das Fenster so sichtbar ins Dock.
             for (int i = 0; i < transitions.Count; i++)
                 if (!transitions[i].Incoming) transitions[i].Draw(scene, ms);
+            if (systemMenu) DrawSystemMenu();
         }
 
         // Die Fläche, an die das gezogene Fenster beim Loslassen andockt: durchscheinend in der Akzentfarbe, unter dem Fenster.
@@ -747,16 +862,27 @@ namespace VibanOS.Gui
             return null;
         }
 
+        private void DrawSystemMenu()
+        {
+            int x = T.Space.S, y = SystemMenuTop, width = SystemMenuWidth, height = SystemMenuHeight;
+            scene.FillRoundRect(x, y, width, height, T.Radius.M, T.Color.TitleBar);
+            scene.StrokeRoundRect(x, y, width, height, T.Radius.M, T.Color.Border);
+            scene.DrawText(Fonts.Body, LockLabel, x + T.Space.M, y + (height - Fonts.Body.LineHeight) / 2, T.Color.TextPrimary);
+            scene.DrawText(Fonts.Caption, LockShortcut, x + width - T.Space.M - Fonts.Caption.Measure(LockShortcut),
+                y + (height - Fonts.Caption.LineHeight) / 2, T.Color.TextSecondary);
+        }
+
         private void DrawMenuBar(DateTime now)
         {
             Surface s = scene;
             int textY = (T.Size.MenuBar - Fonts.Strong.LineHeight) / 2;
             s.FillRect(0, 0, s.Width, T.Size.MenuBar, T.Color.MenuBar);
 
-            int logo = T.Size.MenuBar - 2 * T.Space.XS - 4;
-            Icons.Draw(s, Icons.About, T.Space.L, (T.Size.MenuBar - logo) / 2, logo);
+            if (systemMenu) s.FillRoundRect(T.Space.S, T.Space.XS, MenuLogoSize + 2 * T.Space.S,
+                T.Size.MenuBar - 2 * T.Space.XS, T.Radius.S, T.Color.Raised);
+            Icons.Draw(s, Icons.About, T.Space.L, (T.Size.MenuBar - MenuLogoSize) / 2, MenuLogoSize);
             string title = Active != null ? Active.Title : "Schreibtisch";
-            s.DrawText(Fonts.Strong, title, T.Space.L + logo + T.Space.M, textY, T.Color.TextPrimary);
+            s.DrawText(Fonts.Strong, title, T.Space.L + MenuLogoSize + T.Space.M, textY, T.Color.TextPrimary);
 
             string clock = Text.Date(now) + "  " + Text.Time(now);
             if (Settings.ShowSeconds) clock += ":" + Text.Two(now.Second);
