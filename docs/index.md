@@ -22,6 +22,25 @@ VibanOS ist ein eigenes Betriebssystem, geschrieben in C# mit [COSMOS](https://g
 
 Wie die Teile zusammenhängen, steht in der [Architektur](architektur.html). Wie alles aussieht, legt das [Designsheet](design/designsheet.html) fest.
 
+## Themen
+
+Jedes Teilsystem hat eine eigene Seite: kurz die Theorie, wie es in VibanOS umgesetzt ist, welche Befehle es gibt, wie man es vorführt und was noch fehlt.
+
+| Thema | Aufgaben |
+| -- | -- |
+| [Shell](shell.html): Befehle, Pipes, Umleitung | VIB-1, VIB-24, VIB-32 |
+| [Skripte](skripte.html): `sh`, Variablen, `if`, `for` | VIB-28 |
+| [Dateisystem und Dateirechte](dateisystem.html) | VIB-2, VIB-18, VIB-26 |
+| [Prozesse und Scheduler](prozesse.html) | VIB-3, VIB-15 |
+| [Speicherverwaltung](speicherverwaltung.html): Rahmen, Fragmentierung, Speicherschutz | VIB-5, VIB-6, VIB-7 |
+| [Synchronisation, Deadlocks und Nachrichten](synchronisation.html) | VIB-8, VIB-13 |
+| [Treiber, Systemaufrufe und Interrupts](treiber-und-interrupts.html) | VIB-9 bis VIB-12, VIB-14 |
+| [Netzwerk](netzwerk.html) | VIB-23 |
+| [Nutzer und Rechte](nutzer-und-rechte.html) | VIB-16, VIB-17, VIB-27 |
+| [Oberfläche](oberflaeche.html) | VIB-27, VIB-37 und die Apps |
+
+Dazu: [alle Befehle mit Beispielen](befehle.html), der [Ablauf der Vorführung](vorfuehrung.html) für die Präsentation und die [Vorlage](vorlage-thema.html) für neue Themenseiten. Bauen und starten steht im [README](https://github.com/DHGE2025/VibanOS#readme).
+
 ## Wie wir arbeiten
 
 - Der Code liegt auf [GitHub](https://github.com/DHGE2025/VibanOS), gearbeitet wird auf dem Branch `development`.
