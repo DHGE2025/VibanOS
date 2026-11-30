@@ -2262,13 +2262,25 @@ namespace VibanOS.Preview
             Check(Output() == "1 Zeile, " + words + " Wörter, " + row.Length + " Zeichen", "Mehrere Pipes hintereinander");
 
             OS.Shell.Clear();
+            OS.Shell.Execute("ls > liste.txt");
+            bool quiet = OS.Shell.Lines.Count == 0;
             OS.Shell.Execute("ls");
             string listed = Output();
             OS.Shell.Clear();
-            OS.Shell.Execute("ls > liste.txt");
-            bool quiet = OS.Shell.Lines.Count == 0;
             OS.Shell.Execute("cat liste.txt");
             Check(quiet && Output() == listed && File.ReadAllText(Vfs.Combine(folder, "liste.txt")) == listed, "ls > liste.txt und cat liste.txt zeigen dasselbe");
+            Check(listed.Contains("liste.txt"), "Wie unter Unix gibt es die Zieldatei schon, während der Befehl läuft");
+            // Über | kommt eine Datei in denselben Zeilen an wie über <: Tabulatoren bleiben, das letzte Zeilenende zählt nicht.
+            File.WriteAllText(Vfs.Combine(folder, "tab.txt"), "a\tb\nc\n");
+            OS.Shell.Clear();
+            OS.Shell.Execute("wc < tab.txt");
+            string direct = Output();
+            OS.Shell.Clear();
+            OS.Shell.Execute("cat tab.txt | wc");
+            string piped = Output();
+            OS.Shell.Clear();
+            OS.Shell.Execute("cat tab.txt | tail 1");
+            Check(direct == piped && Output() == "c", "cat datei | wc zählt wie wc < datei, tail 1 liefert die letzte Zeile");
             OS.Shell.Execute("echo eins > z.txt");
             OS.Shell.Execute("echo zwei >> z.txt");
             OS.Shell.Execute("echo \"drei | vier\" >>z.txt");

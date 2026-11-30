@@ -108,9 +108,16 @@ namespace VibanOS.Cli
 
         public void WriteLine(string text, LineStyle style)
         {
+            if (capture != null && style != LineStyle.Error)
+            {
+                // Dieselben Zeilen wie bei < (ReadInput): Tabulatoren bleiben, ein Zeilenende am Schluss beginnt keine weitere.
+                string[] data = text.Replace("\r", "").Split('\n');
+                capture.AddRange(data);
+                if (data.Length > 1 && data[data.Length - 1] == "") capture.RemoveAt(capture.Count - 1);
+                return;
+            }
             // Zeilenenden aus Windows-Dateien und Tabulatoren kennt die Schrift nicht als Zeichen.
             string[] parts = text.Replace("\r", "").Replace("\t", "    ").Split('\n');
-            if (capture != null && style != LineStyle.Error) { capture.AddRange(parts); return; }
             // Mehr als MaxLines Zeilen hebt die Shell nicht auf, von sehr langen Texten bleibt also das Ende.
             for (int i = parts.Length > MaxLines ? parts.Length - MaxLines : 0; i < parts.Length; i++)
             {
@@ -257,6 +264,13 @@ namespace VibanOS.Cli
                 if (lines == null) return;
             }
             if (to != null && !CanWrite(to)) return;
+            // Wie unter Unix gibt es die Datei schon, während der Befehl läuft: ls > liste.txt listet liste.txt mit.
+            bool created = to != null && !File.Exists(to);
+            if (created)
+            {
+                try { File.WriteAllText(to, ""); }
+                catch (Exception e) { Error((append ? ">> " : "> ") + to + ": " + e.Message); return; }
+            }
             for (int i = 0; i < stages.Count; i++)
             {
                 bool last = i == stages.Count - 1;
@@ -272,6 +286,7 @@ namespace VibanOS.Cli
                     Masked = false;
                     Settings.ApplyKeyboard();
                     if (job != null && job.Stop(this)) job = null;
+                    if (created) File.Delete(to);
                     Error(stages[i][0] + ": Befehle mit Rückfrage oder in Schritten gehen nicht in einer Pipe oder Umleitung.");
                     return;
                 }
