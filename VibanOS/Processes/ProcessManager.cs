@@ -72,6 +72,7 @@ namespace VibanOS.Processes
             Process p = Get(id);
             if (p == null) return false;
             p.State = ProcessState.Terminated;
+            p.Mailbox.Close();
             OS.Memory.FreeAll(id);
             All.RemoveAt(IndexOf(id));
             if (p.Context != null) dying.Add(p);
@@ -165,6 +166,7 @@ namespace VibanOS.Processes
 
         private void Reap(Process p)
         {
+            p.Mailbox.Close();
             if (p.Context == null) return;
             Current = p; // Solange er abbaut, hat er die CPU. Wartet sein Aufräumcode noch einmal, bleibt er dort stehen.
             Context.SwitchTo(p);
