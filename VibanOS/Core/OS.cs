@@ -55,6 +55,9 @@ namespace VibanOS.Core
             Drivers = new DriverManager();
             Drivers.Register(new SerialDriver());
             if (!Drivers.Start("com1")) Shell.Error("Der Treiber com1 ließ sich nicht starten, 'send' geht deshalb nicht.");
+            // Ohne Netzwerkkarte bleibt net0 gestoppt, ifconfig und ping sagen dann, wie man mit einer startet.
+            Drivers.Register(new NetworkDriver());
+            Drivers.Start("net0");
         }
 
         /// <summary>
