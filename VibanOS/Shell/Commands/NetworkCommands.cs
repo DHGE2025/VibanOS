@@ -57,6 +57,13 @@ namespace VibanOS.Cli.Commands
                 shell.Error("Aufruf: " + Usage + ", etwa 'ping 10.0.2.2' (Anzahl 1 bis 100)");
                 return;
             }
+            // COSMOS wartet auf die ARP-Antwort und hält dabei alles an (Hardware.SendPing). Im Netz von QEMU antwortet darauf nur das Gateway.
+            if (address != NetworkDriver.Gateway && (address & NetworkDriver.Mask) == (NetworkDriver.Address & NetworkDriver.Mask))
+            {
+                shell.Error("ping: Im eigenen Netz antwortet nur das Gateway " + NetworkDriver.Format(NetworkDriver.Gateway)
+                    + ". Auf andere Adressen dort wartet COSMOS ohne Antwort und hielte so lange das System an.");
+                return;
+            }
             NetworkDriver net = Network.Running(shell);
             if (net != null) shell.Start(new PingJob(net, address, count));
         }
@@ -93,7 +100,7 @@ namespace VibanOS.Cli.Commands
             string target = NetworkDriver.Format(address);
             if (waiting)
             {
-                if (Hardware.PingReply())
+                if (Hardware.PingReply((ushort)sent))
                 {
                     replies++;
                     net.Received++;

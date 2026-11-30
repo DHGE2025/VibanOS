@@ -125,12 +125,13 @@ namespace VibanOS.Platform
             return FormatError;
         }
 
-        // Netzwerkkarte wie e1000e im user-Netz von QEMU. Ein Ziel aus PingAnswers antwortet sofort auf jedes Echo.
+        // Netzwerkkarte wie e1000e im user-Netz von QEMU. Ein Ziel aus PingAnswers antwortet sofort auf jedes Echo. PingQueue sind
+        // die angekommenen Antworten (ihre Nummern), der Test kann dort auch eine verspätete hineinlegen.
         public static bool NetworkPresent = true;
         public static uint NetworkAddress;
         public static readonly List<uint> PingAnswers = new List<uint> { 0x0A000202 };
+        public static readonly List<int> PingQueue = new List<int>();
         public static int PingsSent;
-        private static int pendingReplies;
 
         public static bool NetworkCard(out string name, out string mac)
         {
@@ -150,17 +151,22 @@ namespace VibanOS.Platform
         public static bool SendPing(uint address, ushort sequence)
         {
             if (!NetworkPresent || NetworkAddress == 0) return false;
-            if (sequence == 1) pendingReplies = 0;
+            if (sequence == 1) PingQueue.Clear();
             PingsSent++;
-            if (PingAnswers.Contains(address)) pendingReplies++;
+            if (PingAnswers.Contains(address)) PingQueue.Add(sequence);
             return true;
         }
 
-        public static bool PingReply()
+        // Wie COSMOS: Antworten mit anderer Nummer fallen beim Nachsehen weg.
+        public static bool PingReply(ushort sequence)
         {
-            if (pendingReplies == 0) return false;
-            pendingReplies--;
-            return true;
+            while (PingQueue.Count > 0)
+            {
+                int first = PingQueue[0];
+                PingQueue.RemoveAt(0);
+                if (first == sequence) return true;
+            }
+            return false;
         }
 
         // Den Thread, wie COSMOS ihn führt, gibt es hier nicht. Auf Wunsch liefert die Attrappe erfundene Register,
@@ -2324,18 +2330,39 @@ namespace VibanOS.Preview
             Check(Shown("Antwort von 10.0.2.2: Nr. 2, 3 ms") && Last().Text == "2 gesendet, 2 empfangen, 0 % verloren" && !OS.Shell.Busy,
                 "Nach dem letzten Echo fasst ping zusammen");
 
-            OS.Shell.Execute("ping 10.0.2.99 1");
+            OS.Shell.Execute("ping 8.8.8.8 1");
             OS.Tick();
             now += Cli.Commands.PingJob.Interval - 1;
             OS.Tick();
             Check(OS.Shell.Busy && !Shown("Keine Antwort"), "ping wartet eine Sekunde auf die Antwort");
             now += 1;
             OS.Tick();
-            Check(Shown("Keine Antwort von 10.0.2.99: Nr. 1") && Last().Text == "1 gesendet, 0 empfangen, 100 % verloren" && !OS.Shell.Busy,
+            Check(Shown("Keine Antwort von 8.8.8.8: Nr. 1") && Last().Text == "1 gesendet, 0 empfangen, 100 % verloren" && !OS.Shell.Busy,
                 "Ohne Antwort zählt ping das Echo als verloren");
 
+            // Kommt die Antwort auf Nr. 1 erst, wenn ping schon auf Nr. 2 wartet, zählt sie nicht für Nr. 2.
             OS.Shell.Clear();
-            OS.Shell.Execute("ping 10.0.2.99");
+            OS.Shell.Execute("ping 8.8.8.8 2");
+            OS.Tick();
+            now += Cli.Commands.PingJob.Interval;
+            OS.Tick();
+            Platform.Hardware.PingQueue.Add(1);
+            OS.Tick();
+            Check(OS.Shell.Busy && !Shown("Antwort von 8.8.8.8: Nr. 2"), "Eine verspätete Antwort zählt nicht für das nächste Echo");
+            Platform.Hardware.PingQueue.Add(2);
+            OS.Tick();
+            Check(Shown("Antwort von 8.8.8.8: Nr. 2, 0 ms") && Last().Text == "2 gesendet, 1 empfangen, 50 % verloren", "Die Antwort mit der richtigen Nummer zählt");
+
+            int sentNow = Platform.Hardware.PingsSent;
+            foreach (string local in new[] { "ping 10.0.2.99", "ping 10.0.2.15", "ping 10.0.2.1 1" })
+            {
+                OS.Shell.Execute(local);
+                Check(Last().Style == LineStyle.Error && Last().Text.StartsWith("ping: Im eigenen Netz antwortet nur das Gateway 10.0.2.2")
+                    && !OS.Shell.Busy && Platform.Hardware.PingsSent == sentNow, "ping schickt im eigenen Netz nichts, worauf COSMOS ewig wartet: " + local);
+            }
+
+            OS.Shell.Clear();
+            OS.Shell.Execute("ping 8.8.8.8");
             OS.Tick();
             OS.Shell.Cancel();
             Check(!OS.Shell.Busy && Shown("1 gesendet, 0 empfangen, 100 % verloren"), "Escape bricht ping ab und fasst zusammen");
@@ -2355,7 +2382,7 @@ namespace VibanOS.Preview
             Check(exact, "Jede Zahl von 0 bis 255 übersteht Format und Parse an jeder Stelle");
 
             OS.Shell.Execute("ifconfig");
-            Check(Last().Text.EndsWith("Pings gesendet 4, Antworten 2"), "ifconfig zählt gesendete Pings und Antworten");
+            Check(Last().Text.EndsWith("Pings gesendet 6, Antworten 3"), "ifconfig zählt gesendete Pings und Antworten");
 
             net.Stop();
             Platform.Hardware.NetworkPresent = false;

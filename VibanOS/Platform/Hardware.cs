@@ -14,6 +14,7 @@ using Cosmos.Kernel.System.Graphics;
 using Cosmos.Kernel.System.Input;
 using Cosmos.Kernel.System.Input.Layouts;
 using Cosmos.Kernel.System.Network;
+using Cosmos.Kernel.System.Network.Protocols.IPv4;
 using Cosmos.Kernel.System.Storage;
 using VibanOS.Core;
 using VibanOS.Graphics;
@@ -331,11 +332,10 @@ namespace VibanOS.Platform
 
         // ---- Netzwerk (VIB-23) ----
 
-        // Kennung in jedem Echo Request. Die Antworten ordnet COSMOS nur nach der Absenderadresse zu, nicht danach.
+        // Kennung in jedem Echo Request. COSMOS gibt dem IcmpClient jede Antwort von der Zieladresse, PingReply sortiert nach ihr.
         private const ushort PingId = 0x5642;
 
         private static IcmpClient ping;
-        private static EndPoint pingFrom = new EndPoint(Address4.Zero, 0);
 
         /// <summary>Name und MAC der ersten Netzwerkkarte, die COSMOS gefunden hat ("e1000e", "52:54:00:12:34:56"). false: keine Karte.</summary>
         public static bool NetworkCard(out string name, out string mac)
@@ -362,8 +362,9 @@ namespace VibanOS.Platform
         /// Kennt COSMOS die MAC des nächsten Rechners auf dem Weg noch nicht, fragt es sie per ARP und wartet in diesem Aufruf
         /// auf die Antwort, im Netz von QEMU wenige Millisekunden. false: keine Karte oder keine Route dorthin.
         /// </summary>
-        // ponytail: Antwortet im eigenen Netz niemand auf ARP (ping 10.0.2.99), wartet COSMOS in IPv4OutgoingBuffer.Send bis zu
-        // 10000 Runden und hält so lange die Kernel-Schleife an. Abhilfe erst, wenn das stört: SendEcho in einem eigenen Thread.
+        // ponytail: Antwortet niemand auf ARP, wartet COSMOS in IPv4OutgoingBuffer.Send bis zu 10000 Runden und hält so lange die
+        // Kernel-Schleife an. ping schickt deshalb im eigenen Netz nur an das Gateway (PingCommand). Wer andere Ziele dort braucht
+        // (Chat zwischen zwei VMs), lässt SendEcho in einem eigenen Thread laufen.
         public static bool SendPing(uint address, ushort sequence)
         {
             try
@@ -380,12 +381,28 @@ namespace VibanOS.Platform
             catch (Exception) { return false; }
         }
 
-        /// <summary>Ist eine Antwort auf SendPing angekommen? Wartet nicht: Mit Zeit 0 sieht COSMOS nur in seinem Puffer nach.</summary>
-        public static bool PingReply()
+        // COSMOS kennzeichnet die Pakete als Vorabversion (COSMOS0002). Hier werden nur Kennung und Nummer gelesen. Bricht das mit
+        // einer neuen COSMOS-Version, wirft ReceivePacket und ping meldet nur noch "Keine Antwort".
+#pragma warning disable COSMOS0002
+        /// <summary>
+        /// Ist die Antwort auf das Echo mit dieser Nummer angekommen? Wartet nicht: Mit Zeit 0 sieht COSMOS nur in seinem Puffer
+        /// nach. Verspätete Antworten auf frühere Nummern wirft es weg, sonst zählten sie für das laufende Echo.
+        /// </summary>
+        public static bool PingReply(ushort sequence)
         {
-            try { return ping != null && ping.Receive(ref pingFrom, 0) >= 0; }
+            try
+            {
+                IcmpPacket packet;
+                while (ping != null && (packet = ping.ReceivePacket(0)) != null)
+                {
+                    IcmpEchoReply reply = packet as IcmpEchoReply;
+                    if (reply != null && reply.IcmpId == PingId && reply.IcmpSequence == sequence) return true;
+                }
+                return false;
+            }
             catch (Exception) { return false; }
         }
+#pragma warning restore COSMOS0002
 
         // ---- I/O-Ports (VIB-9) ----
 
