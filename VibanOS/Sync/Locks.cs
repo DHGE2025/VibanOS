@@ -174,12 +174,22 @@ namespace VibanOS.Sync
             return r;
         }
 
-        /// <summary>Meldet den Höchstbedarf eines Prozesses an. Ohne Anmeldung bekommt er mit Banker nichts.</summary>
+        /// <summary>
+        /// Meldet den Höchstbedarf eines Prozesses an. Ohne Anmeldung bekommt er mit Banker nichts. Mit Banker wird ein
+        /// höherer Höchstbedarf abgelehnt, der den Zustand unsicher machte: Der Algorithmus verlässt sich darauf.
+        /// </summary>
         public void Claim(int pid, string name, int max)
         {
             Resource r = Need(name);
             if (max > r.Total) throw new ArgumentException(name + " hat nur " + r.Total + " Einheiten.");
-            r.Of(pid, true).Claim = max;
+            Share s = r.Of(pid, true);
+            int old = s.Claim;
+            s.Claim = max;
+            if (banker && max > old && Stuck(true).Count > 0)
+            {
+                s.Claim = old;
+                throw new InvalidOperationException(name + ": Höchstbedarf " + max + " machte den Zustand unsicher.");
+            }
         }
 
         /// <summary>
@@ -223,7 +233,12 @@ namespace VibanOS.Sync
                 Mutexes[i].Waiting.Remove(pid);
                 Mutexes[i].Unlock(pid);
             }
-            for (int i = 0; i < Semaphores.Count; i++) Semaphores[i].Waiting.Remove(pid);
+            for (int i = 0; i < Semaphores.Count; i++)
+            {
+                // Hatte Signal ihn schon geweckt, holt er sich die Freigabe nicht mehr ab: Dann ist der Nächste dran.
+                Semaphores[i].Waiting.Remove(pid);
+                if (Semaphores[i].Count > 0) Mutex.WakeFirst(Semaphores[i].Waiting);
+            }
             bool changed = false;
             for (int i = 0; i < Resources.Count; i++)
             {

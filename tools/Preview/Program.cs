@@ -2255,6 +2255,15 @@ namespace VibanOS.Preview
             Until(() => next.Output == "drin");
             OS.Processes.Kill(queued.Id);
             Check(gate.Waiting.Count == 0, "Ein beendeter Prozess steht in keiner Warteschlange mehr");
+            // Endet einer, den Signal schon geweckt hat, bevor er sein Wait wiederholt, kommt der Nächste dran.
+            Script woken = Spawn(p => { while (!gate.Wait(p.Id)) p.Pause(); p.Output = "durch"; });
+            Until(() => woken.Steps == 1);
+            Script after = Spawn(p => { while (!gate.Wait(p.Id)) p.Pause(); p.Output = "durch"; });
+            Until(() => after.Steps == 1);
+            gate.Signal();
+            OS.Processes.Kill(woken.Id);
+            for (int i = 0; i < 100 && after.State != ProcessState.Terminated; i++) OS.Tick();
+            Check(after.Output == "durch" && gate.Count == 0, "Kein Wecken einer Semaphore geht verloren, wenn der Geweckte endet");
             Script leaver = Spawn(p => { door.Lock(p.Id); });
             OS.Processes.Kill(next.Id);
             Until(() => leaver.State == ProcessState.Terminated);
@@ -2323,6 +2332,19 @@ namespace VibanOS.Preview
             Script greedy = Spawn(p => { OS.Locks.Request(p.Id, "drucker", 1); });
             Until(() => greedy.State == ProcessState.Terminated);
             Check(greedy.Output == "Abbruch: drucker: mehr als angemeldet (0).", "Mit Banker bekommt niemand mehr als angemeldet");
+            // Ein höherer Höchstbedarf, wenn schon verteilt ist, machte den Zustand unsicher: Banker lehnt ihn ab.
+            Script u = Spawn(p => { while (true) p.Pause(); }), v = Spawn(p => { while (true) p.Pause(); });
+            OS.Locks.Claim(u.Id, "drucker", 1);
+            bool printer = OS.Locks.Request(u.Id, "drucker", 1);
+            OS.Locks.Claim(v.Id, "datei", 1);
+            OS.Locks.Claim(v.Id, "drucker", 1);
+            bool document = OS.Locks.Request(v.Id, "datei", 1);
+            string refusal = "";
+            try { OS.Locks.Claim(u.Id, "datei", 1); } catch (InvalidOperationException e) { refusal = e.Message; }
+            Check(printer && document && refusal == "datei: Höchstbedarf 1 machte den Zustand unsicher." && OS.Locks.Find("datei").Of(u.Id, true).Claim == 0,
+                "Mit Banker gilt kein höherer Höchstbedarf, der den Zustand unsicher machte");
+            OS.Processes.Kill(u.Id);
+            OS.Processes.Kill(v.Id);
             Script x = Spawn(p => { while (true) p.Pause(); }), y = Spawn(p => { while (true) p.Pause(); });
             OS.Locks.Claim(x.Id, "drucker", 1);
             OS.Locks.Claim(x.Id, "datei", 1);
