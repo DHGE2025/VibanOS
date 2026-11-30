@@ -2296,12 +2296,24 @@ namespace VibanOS.Preview
             As("mia", "miapw");
             OS.Shell.Execute("rm " + lena + "/frei.txt");
             Check(File.Exists(lena + "/frei.txt") && Last().Text.StartsWith("Zugriff verweigert"), "Löschen braucht w am Ordner, auch wenn die Datei allen offensteht");
+            OS.Shell.Execute("write " + lena + "/frei.txt von mia");
+            Check(File.ReadAllText(lena + "/frei.txt") == "von mia",
+                "Nach chmod 666 schreibt jeder in die Datei, der hinkommt, auch ohne w am Ordner (wie unter Unix)");
             OS.Shell.Execute("touch " + lena + "/offen/mia.txt");
             bool shared = File.Exists(lena + "/offen/mia.txt") && FileModes.Of(lena + "/offen/mia.txt").Owner == "mia";
             OS.Shell.Execute("write " + lena + "/offen/liste.txt von mia");
             bool changed = File.ReadAllText(lena + "/offen/liste.txt") != "von lena";
             OS.Shell.Execute("rm " + lena + "/offen/liste.txt");
             Check(shared && !changed && File.Exists(lena + "/offen/liste.txt"), "In einem Ordner mit 777 legt jeder an, Fremdes ändert und löscht er nicht");
+            // Was ohne eigene Zeile erbt (settings.txt, Dateien von vor VIB-18), erbt kein w für Gruppe und andere (umask 022).
+            File.WriteAllText(lena + "/offen/alt.txt", "alt");
+            OS.Shell.Execute("cat " + lena + "/offen/alt.txt");
+            bool readable = Last().Text == "alt";
+            OS.Shell.Execute("write " + lena + "/offen/alt.txt von mia");
+            bool overwritten = File.ReadAllText(lena + "/offen/alt.txt") != "alt";
+            OS.Shell.Execute("rm " + lena + "/offen/alt.txt");
+            Check(readable && !overwritten && File.Exists(lena + "/offen/alt.txt") && FileModes.Of(lena + "/offen/alt.txt").Bits == 0b111_101_101,
+                "Eine Datei ohne eigene Zeile in einem Ordner mit 777 können andere lesen, aber nicht ändern oder löschen");
             // Eine Datei ohne eigene Zeile (etwa von vor VIB-18) erbt. Verschoben behält sie, was sie geerbt hatte.
             OS.Shell.Execute("chmod 777 /home/mia");
             As("lena", "lenapw");
@@ -2315,6 +2327,15 @@ namespace VibanOS.Preview
             Check(Last().Text == "Zugriff verweigert: " + file && FileModes.Of(file).Bits == FileModes.FileBits, "chmod darf nur der Besitzer");
             OS.Shell.Execute("chown mia " + file);
             Check(Last().Text.StartsWith("Keine Berechtigung") && FileModes.Of(file).Owner == "lena", "chown darf nur root");
+            // cp -r kopiert auch einen schreibgeschützten Ordner: Die Kopie bekommt rwx für den Besitzer dazu.
+            OS.Shell.Execute("mkdir vorlage");
+            OS.Shell.Execute("write vorlage/a.txt aus der Vorlage");
+            OS.Shell.Execute("chmod 555 vorlage");
+            OS.Shell.Execute("cp -r vorlage kopie");
+            Finish();
+            string copy = Vfs.Root + "home/mia/kopie";
+            Check(File.Exists(copy + "/a.txt") && File.ReadAllText(copy + "/a.txt") == "aus der Vorlage" && FileModes.Of(copy).Bits == 0b111_101_101,
+                "cp -r kopiert einen Ordner mit 555 samt Inhalt, die Kopie hat 755");
 
             // Es zählt genau eine Klasse: Wer in der Gruppe ist, bekommt die Rechte der Gruppe, auch wenn andere mehr dürfen.
             As("lena", "lenapw");
@@ -2357,11 +2378,13 @@ namespace VibanOS.Preview
             OS.Shell.Execute("rm " + lena + "/kopie.txt");
             Check(FileModes.Of(lena + "/kopie.txt").Owner == "lena", "Gelöscht fällt die Zeile weg, ein neuer Name erbt vom Ordner");
 
-            // Nach einem Neustart gelten dieselben Rechte.
+            // Nach einem Neustart gelten dieselben Rechte, auch die der Wurzel.
+            OS.Shell.Execute("chmod 711 /");
             string saved = File.ReadAllText(Path.Combine(Vfs.SystemDirectory, "permissions.txt"));
             FileModes.Load();
-            Check(saved.Contains("000;mia;admin;home/lena/projekt/geheim.txt\n") && FileModes.Of(moved).Owner == "mia" && FileModes.Of(lena).Bits == FileModes.HomeBits,
-                "Die Rechte stehen in system/permissions.txt und überstehen einen Neustart");
+            Check(saved.Contains("000;mia;admin;home/lena/projekt/geheim.txt\n") && FileModes.Of(moved).Owner == "mia" && FileModes.Of(lena).Bits == FileModes.HomeBits
+                && FileModes.Of(Vfs.Root).Bits == 0b111_001_001, "Die Rechte stehen in system/permissions.txt und überstehen einen Neustart");
+            OS.Shell.Execute("chmod 755 /");
             As("mia", "miapw");
             OS.Shell.Execute("cat /system/permissions.txt");
             Check(Last().Text.StartsWith("Zugriff verweigert"), "Die Rechtedatei ist Administratoren vorbehalten");

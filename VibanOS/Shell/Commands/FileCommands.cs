@@ -157,7 +157,7 @@ namespace VibanOS.Cli.Commands
         {
             // Ohne Text bliebe eine leere Datei zurück. Wer das will, schreibt ausdrücklich "".
             if (args.Length < 2) { shell.Error("Aufruf: " + Usage); return; }
-            string path = Target(new[] { args[0] }, shell, Access.Write);
+            string path = Target(new[] { args[0] }, shell, Access.Modify);
             if (path == null) return;
             if (Directory.Exists(path)) { shell.Error("Das ist ein Ordner: " + path); return; }
             bool fresh = !File.Exists(path);

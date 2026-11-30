@@ -6,7 +6,11 @@ using VibanOS.Users;
 
 namespace VibanOS.FileSystem
 {
-    public enum Access { Read, Write, Execute }
+    /// <summary>
+    /// Was ein Zugriff vorhat. Write: anlegen, löschen, umbenennen, braucht w am Ordner. Modify: den Inhalt einer bestehenden
+    /// Datei ändern, braucht wie unter Unix nur w an der Datei (für einen neuen Namen wie Write).
+    /// </summary>
+    public enum Access { Read, Write, Execute, Modify }
 
     /// <summary>
     /// Zugang zum Dateisystem (VIB-2). Gelesen und geschrieben wird mit den normalen .NET-Klassen
@@ -170,10 +174,11 @@ namespace VibanOS.FileSystem
             FileRights own = FileModes.Of(path);
             if (access == Access.Read) return FileModes.Has(user, own, FileModes.Read);
             if (access == Access.Execute) return FileModes.Has(user, own, FileModes.Execute);
-            // Schreiben braucht w am Ordner und an der Datei selbst. Ein neuer Name hat noch keine eigenen Rechte, für ihn gelten
-            // die des Ordners, beides ist dann dieselbe Prüfung. Strenger als Unix: Fremdes löscht man auch in einem Ordner mit
-            // 777 nicht.
-            return FileModes.Has(user, FileModes.OfFolder(path), FileModes.Write) && FileModes.Has(user, own, FileModes.Write);
+            if (access == Access.Modify && File.Exists(path)) return FileModes.Has(user, own, FileModes.Write);
+            // Anlegen, Löschen und Umbenennen brauchen w am Ordner, Bestehendes dazu w an sich selbst. Strenger als Unix:
+            // Fremdes löscht man auch in einem Ordner mit 777 nicht. Ein neuer Name hat noch keine eigenen Rechte.
+            bool exists = File.Exists(path) || Directory.Exists(path);
+            return FileModes.Has(user, FileModes.OfFolder(path), FileModes.Write) && (!exists || FileModes.Has(user, own, FileModes.Write));
         }
 
         /// <summary>Darf der Nutzer Rechte und Gruppe ändern (chmod)? Nur der Besitzer, root und Administratoren mit sudo.</summary>

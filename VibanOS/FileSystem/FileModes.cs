@@ -19,7 +19,8 @@ namespace VibanOS.FileSystem
     /// <summary>
     /// Rechte der Dateien und Ordner (VIB-18). FAT kennt keine, deshalb stehen sie in system/permissions.txt, eine Zeile je
     /// Eintrag: "rechte;besitzer;gruppe;pfad", etwa "700;antonio;users;home/antonio". Ein Eintrag ohne eigene Zeile hat die
-    /// Rechte des nächsten Ordners darüber, der eine hat. Die Wurzel und home gehören root (755). Neu Angelegtes bekommt eine
+    /// Rechte des nächsten Ordners darüber, der eine hat, aber wie mit umask 022 ohne w für Gruppe und andere: Sonst öffnete
+    /// chmod 777 am Ordner alles darin zum Ändern. Die Wurzel und home gehören root (755). Neu Angelegtes bekommt eine
     /// Zeile, alte Dateien von vor VIB-18 und Dateien, die das System selbst schreibt (settings.txt), erben.
     /// ponytail: Jede Änderung schreibt die ganze Datei neu. Bei vielen tausend Zeilen lieber gesammelt schreiben.
     /// </summary>
@@ -56,7 +57,7 @@ namespace VibanOS.FileSystem
                     {
                         string[] f = lines[i].TrimEnd('\r').Split(';', 4);
                         int bits;
-                        if (f.Length == 4 && ParseBits(f[0], out bits) && f[3] != "") modes[f[3].ToLowerInvariant()] = new FileRights(f[1], f[2], bits);
+                        if (f.Length == 4 && ParseBits(f[0], out bits)) modes[f[3].ToLowerInvariant()] = new FileRights(f[1], f[2], bits);
                     }
                 }
             }
@@ -110,13 +111,14 @@ namespace VibanOS.FileSystem
 
         /// <summary>
         /// Kopiert: Die Kopie gehört dem, der kopiert, mit den Rechten der Quelle, wenn sie eine eigene Zeile hat, sonst mit den
-        /// Standardrechten. always false (Inhalt bei cp -r): nur mit eigener Zeile, der Rest erbt vom kopierten Ordner.
+        /// Standardrechten. always false (Inhalt bei cp -r): nur mit eigener Zeile, der Rest erbt vom kopierten Ordner. Ein
+        /// kopierter Ordner bekommt rwx für den Besitzer dazu, sonst ließe sich sein Inhalt nicht hineinkopieren.
         /// </summary>
         public static void Copied(string from, string to, bool folder, bool always)
         {
             FileRights source;
             bool own = modes.TryGetValue(Key(from), out source);
-            if (own || always) Put(Key(to), Mine(own ? source.Bits : folder ? FolderBits : FileBits));
+            if (own || always) Put(Key(to), Mine((own ? source.Bits : folder ? FolderBits : FileBits) | (folder ? HomeBits : 0)));
         }
 
         /// <summary>
@@ -189,15 +191,20 @@ namespace VibanOS.FileSystem
 
         private static bool Under(string key, string folder) { return key == folder || Text.HasPrefix(key, folder + "/"); }
 
+        private const int GroupOtherWrite = 0b000_010_010;
+
         private static FileRights Lookup(string key)
         {
             FileRights mode;
+            bool inherited = false;
             while (!modes.TryGetValue(key, out mode))
             {
                 if (key == "") return root;
                 key = Parent(key);
+                inherited = true;
             }
-            return mode;
+            if (!inherited || (mode.Bits & GroupOtherWrite) == 0) return mode;
+            return new FileRights(mode.Owner, mode.Group, mode.Bits & ~GroupOtherWrite);
         }
 
         private static string Key(string path)
