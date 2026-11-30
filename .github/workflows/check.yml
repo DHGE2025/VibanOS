@@ -9,6 +9,9 @@ on:
     branches: [development]
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 # Ein neuer Push auf denselben PR bricht den alten Lauf ab, statt zu warten.
 concurrency:
   group: pruefen-${{ github.ref }}
