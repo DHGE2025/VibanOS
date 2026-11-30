@@ -13,7 +13,7 @@ Ein **Treiber** kapselt ein Gerät: Er kennt dessen Register und I/O-Ports und b
 
 ## So ist es in VibanOS umgesetzt
 
-**Treiber:** Jeder Treiber leitet von `Driver` ab und wird in `OS.Boot()` beim `DriverManager` angemeldet. Ports liest und schreibt nur `Hardware.In` und `Hardware.Out`. Der Treiber `com1` richtet die serielle Schnittstelle über ihre Ports ein (115200 Baud 8N1, dieselben Werte, die COSMOS für sein Protokoll benutzt) und sendet Zeilen Byte für Byte. Was `send` schickt, erscheint im Terminal des Rechners, auf dem `cosmos run` läuft. Den Treiber `net0` beschreibt die Seite [Netzwerk](netzwerk.html).
+**Treiber:** Jeder Treiber leitet von `Driver` ab und wird in `OS.Boot()` beim `DriverManager` angemeldet. Ports liest und schreibt nur `Hardware.In` und `Hardware.Out`. Der Treiber `com1` richtet die serielle Schnittstelle über ihre Ports ein (115200 Baud 8N1, dieselben Werte, die COSMOS für sein Protokoll benutzt) und sendet Zeilen Byte für Byte. Was `send` schickt, erscheint im Terminal des Rechners, auf dem `cosmos run` läuft. Der Treiber `speaker` spielt Töne über den PC-Speaker: Kanal 2 des Zeitgebers (PIT, Ports 0x42 und 0x43) zählt mit 1193182 Hz, der Teiler 1193182 / Frequenz ergibt die Tonhöhe, Bit 0 und 1 von Port 0x61 schalten den Ton an. Den Timer-Interrupt auf Kanal 0 berührt das nicht. `beep` wartet nicht, sondern startet einen Job wie `sleep`, der den Ton nach der Dauer wieder abschaltet. Hörbar ist er in QEMU nur mit einem Audio-Ausgang für den Speaker (`-audiodev <treiber>,id=snd0 -machine pcspk-audiodev=snd0`), den `cosmos run` nicht setzt. `driver start|stop` schaltet jeden Treiber über den `DriverManager`, ein gestoppter `com1` sendet nichts. `inb` und `outb` greifen roh auf Ports zu und laufen über die Systemaufrufe `inb` und `outb`, die nur der Kernelmode darf. Den Treiber `net0` beschreibt die Seite [Netzwerk](netzwerk.html).
 
 **Systemaufrufe:** `Syscall.Invoke(nummer, argumente)` sucht den Eintrag in der `SyscallTable`, prüft den Modus des Aufrufers und ruft den Handler auf. Aufrufe mit `KernelOnly` lehnt es für Prozesse im Usermode mit einem Fehlercode ab und protokolliert das. Die Shell läuft im Kernelmode, Prozesse im Usermode. `echo`, `time`, `shutdown` und `reboot` gehen schon über Systemaufrufe.
 
@@ -23,6 +23,7 @@ Ein **Treiber** kapselt ein Gerät: Er kennt dessen Register und I/O-Ports und b
 | -- | -- | -- |
 | `Driver`, `DriverManager` | [`Drivers/Driver.cs`](https://github.com/DHGE2025/VibanOS/blob/development/VibanOS/Drivers/Driver.cs) | Basisklasse mit Status, zentrale Verwaltung |
 | `SerialDriver` | [`Drivers/SerialDriver.cs`](https://github.com/DHGE2025/VibanOS/blob/development/VibanOS/Drivers/SerialDriver.cs) | COM1 über die Ports 0x3F8 bis 0x3FD: einrichten, Byte senden und lesen, Zeile senden |
+| `SpeakerDriver` | [`Drivers/SpeakerDriver.cs`](https://github.com/DHGE2025/VibanOS/blob/development/VibanOS/Drivers/SpeakerDriver.cs) | PC-Speaker über PIT-Kanal 2 und Port 0x61: Ton an, Ton aus |
 | `Hardware.In`, `Out` | [`Platform/Hardware.cs`](https://github.com/DHGE2025/VibanOS/blob/development/VibanOS/Platform/Hardware.cs) | Portzugriff, die einzige Stelle mit COSMOS |
 | `SyscallNumber`, `SyscallTable`, `Syscall`, `SyscallResult` | [`Syscalls/Syscall.cs`](https://github.com/DHGE2025/VibanOS/blob/development/VibanOS/Syscalls/Syscall.cs) | Nummern, Tabelle mit Modus je Aufruf, Aufruf mit Prüfung und Protokoll |
 | `ProcessMode` | [`Processes/Process.cs`](https://github.com/DHGE2025/VibanOS/blob/development/VibanOS/Processes/Process.cs) | Simulierter Modus Kernel oder User je Prozess |
@@ -35,6 +36,9 @@ Ein **Treiber** kapselt ein Gerät: Er kennt dessen Register und I/O-Ports und b
 | -- | -- |
 | `drivers` | Alle Treiber mit Status |
 | `send <text>` | Zeile über COM1 senden |
+| <code>driver start&#124;stop &lt;name&gt;</code> | Treiber starten oder stoppen |
+| `inb <port>`, `outb <port> <wert>` | Rohe Portzugriffe zum Testen, nur im Kernelmode |
+| `beep <frequenz> <ms>` | Ton über den PC-Speaker |
 | `syscalls` | Tabelle aller Systemaufrufe mit Modus |
 | `interrupts` | Interrupts mit Zähler und Quelle |
 | `uptime` | Laufzeit, gezählt vom Timer-Interrupt |
@@ -47,8 +51,18 @@ Ein **Treiber** kapselt ein Gerät: Er kennt dessen Register und I/O-Ports und b
 ```
 root@VibanOS /mnt/home/root> drivers
 com1    läuft     Serielle Schnittstelle COM1, 115200 Baud 8N1
+speaker läuft     PC-Speaker über PIT-Kanal 2, still
 net0    läuft     Netzwerkkarte e1000e, IPv4 10.0.2.15
 root@VibanOS /mnt/home/root> send Hallo vom Gast
+root@VibanOS /mnt/home/root> outb 0x3F8 65
+0x41 (65) auf Port 0x3f8 geschrieben.
+root@VibanOS /mnt/home/root> inb 0x3FD
+Port 0x3fd: 0x60 (96)
+root@VibanOS /mnt/home/root> beep 440 500
+root@VibanOS /mnt/home/root> driver stop com1
+com1 ist gestoppt.
+root@VibanOS /mnt/home/root> driver start com1
+com1 läuft.
 root@VibanOS /mnt/home/root> syscalls
 NR  NAME      MODUS   BESCHREIBUNG
 1   write     User    Text im Terminal ausgeben
