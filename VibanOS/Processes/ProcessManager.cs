@@ -9,6 +9,13 @@ namespace VibanOS.Processes
     {
         public readonly List<Process> All = new List<Process>();
         public IScheduler Scheduler = new RoundRobinScheduler();
+        public int Quantum { get; private set; } = 1;
+
+        public void SetQuantum(int steps)
+        {
+            Quantum = steps;
+            if (Scheduler is RoundRobinScheduler roundRobin) roundRobin.Quantum = steps;
+        }
 
         /// <summary>
         /// So viele Prozesse gibt es höchstens zugleich, beendete in der Liste zählen mit. Jeder laufende hat einen
@@ -24,6 +31,8 @@ namespace VibanOS.Processes
         // Mit kill entfernte Prozesse, deren Programm noch mitten im Lauf wartet. Tick baut ihren Stack ab.
         private readonly List<Process> dying = new List<Process>();
         private int nextId = 1;
+        private long tick;
+        private long readyOrder;
 
         /// <summary>
         /// Nimmt einen Prozess auf und gibt ihm eine erste Speicherseite. null: Der Speicher ist voll, oder die
@@ -35,6 +44,8 @@ namespace VibanOS.Processes
             process.Id = nextId++;
             if (OS.Memory.AllocatePage(process.Id) < 0) return null;
             process.StartTime = DateTime.Now;
+            process.ArrivalTick = tick;
+            QueueReady(process);
             // Besitzer ist, wer den Prozess startet: der gerade laufende Prozess, sonst der angemeldete Nutzer.
             if (Current != null) process.Owner = Current.Owner;
             else if (OS.Users.Current != null) process.Owner = OS.Users.Current.Name;
@@ -107,8 +118,20 @@ namespace VibanOS.Processes
         {
             if (p.State != ProcessState.Blocked) return false;
             p.State = ProcessState.Ready;
+            QueueReady(p);
             OS.Changed = true;
             return true;
+        }
+
+        internal void QueueReady(Process process)
+        {
+            process.ReadyOrder = readyOrder++;
+            process.ReadyWaitSteps = 0;
+        }
+
+        internal void RecordEnd(Process process)
+        {
+            if (process.EndTick < 0) process.EndTick = tick;
         }
 
         /// <summary>
@@ -119,14 +142,13 @@ namespace VibanOS.Processes
         public bool Tick()
         {
             Reap();
+            long slot = tick++;
             ready.Clear();
             for (int i = 0; i < All.Count; i++)
                 if (All[i].State == ProcessState.Ready && !All[i].Stopped) ready.Add(All[i]);
             if (ready.Count == 0) return false;
 
-            Process next = Scheduler.PickNext(ready);
-            for (int i = 0; i < ready.Count; i++)
-                if (ready[i] != next) ready[i].WaitSteps++;
+            Process next = PickForStep(Scheduler, ready, slot);
 
             Current = next;
             next.State = ProcessState.Running;
@@ -134,8 +156,27 @@ namespace VibanOS.Processes
             Current = null;
             next.Steps++;
             if (next.State == ProcessState.Running) next.State = ProcessState.Ready;
-            if (next.State == ProcessState.Terminated) OS.Memory.FreeAll(next.Id);
+            if (next.State == ProcessState.Terminated)
+            {
+                RecordEnd(next);
+                OS.Memory.FreeAll(next.Id);
+            }
             return !next.Passive;
+        }
+
+        // Dieselbe Zeiterfassung läuft auch mit der festen Last von schedtest.
+        internal static Process PickForStep(IScheduler scheduler, List<Process> ready, long slot)
+        {
+            Process next = scheduler.PickNext(ready);
+            foreach (Process process in ready)
+            {
+                if (process == next) continue;
+                process.WaitSteps++;
+                process.ReadyWaitSteps++;
+            }
+            if (next.FirstRunTick < 0) next.FirstRunTick = slot;
+            next.ReadyWaitSteps = 0;
+            return next;
         }
 
         // Ein Prozess, der beendet wurde, während sein Programm mitten im Lauf wartete, hat noch einen Stack mit
@@ -152,6 +193,7 @@ namespace VibanOS.Processes
 
         private void Reap(Process p)
         {
+            RecordEnd(p);
             p.Mailbox.Close();
             if (p.Context == null) return;
             Current = p; // Solange er abbaut, hat er die CPU. Wartet sein Aufräumcode noch einmal, bleibt er dort stehen.
