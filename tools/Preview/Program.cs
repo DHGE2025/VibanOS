@@ -5,6 +5,7 @@ using System.IO;
 using System.IO.Compression;
 using System.Reflection;
 using VibanOS.Cli;
+using VibanOS.Cli.Commands;
 using VibanOS.Core;
 using VibanOS.Drivers;
 using VibanOS.FileSystem;
@@ -31,6 +32,11 @@ namespace VibanOS.Platform
 
         public static void Shutdown() { ShutdownCalled = true; }
         public static void Reboot() { }
+
+        // Den Timer-Interrupt gibt es hier nicht: FireTimer spielt ihn, so oft die Prüfung will.
+        private static Action timer;
+        public static bool StartTimer(Action tick, int ms) { timer = tick; return true; }
+        public static void FireTimer(int times) { for (int i = 0; i < times; i++) timer(); }
         public static byte In(int port)
         {
             if (port == 0x511) return FwCfgFiles == null ? (byte)0xFF : fwCfgPos < fwCfgData.Length ? fwCfgData[fwCfgPos++] : (byte)0;
@@ -176,6 +182,9 @@ namespace VibanOS.Preview
             Directory.SetCurrentDirectory(temp);
             Vfs.Init("mnt/");
             Fonts.Load();
+            // Die Uhr, an der der Timer verschluckte Interrupts nachzählt, steht still, bis eine Prüfung sie stellt (VIB-14).
+            timerClock = BootClock;
+            InterruptManager.Clock = () => timerClock;
             OS.Boot();
             screen = new Surface(T.Size.ScreenWidth, T.Size.ScreenHeight);
             desktop = new Desktop(T.Size.ScreenWidth, T.Size.ScreenHeight);
@@ -218,6 +227,8 @@ namespace VibanOS.Preview
             Type("\n");
             Check(Last().Text.Contains("xyz"), "Pfeil ab lässt die getippte Eingabe stehen");
             Type("clear\n");
+
+            CheckTabCompletion(home, output);
 
             // Dateisystem (VIB-2)
             Type("mkdir notizen\ncd notizen\nwrite plan.txt Erster Eintrag\ncat plan.txt\n");
@@ -511,6 +522,41 @@ namespace VibanOS.Preview
                 "pagetable zeigt eine freigegebene Seite als nicht vorhanden");
             Type("translate 2 4103\n");
             Check(Last().Text.Contains("Page Fault"), "Nach free ist die Adresse ein Page Fault");
+
+            // Speicherschutz (VIB-7)
+            int logStart = OS.Memory.Log.Count;
+            Type("protect 2 0 r\npoke 2 5 1\n");
+            Check(Last().Style == LineStyle.Error && OS.Memory.TableOf(2).Pages[0].Access == PageAccess.Read && OS.Memory.Log.Count == logStart + 1,
+                "protect setzt nur lesen, poke wird abgelehnt und protokolliert");
+            Type("peek 2 5\n");
+            Check(Last().Style != LineStyle.Error, "Lesen bleibt erlaubt");
+            Type("protect 2 0 rw\npoke 2 5 0x2a\npeek 2 5\n");
+            Check(Last().Text.EndsWith(": 42 (0x2a)"), "Nach rw schreibt poke, peek liest den Wert");
+            Type("protect 2 0 rq\n");
+            Check(Last().Style == LineStyle.Error, "protect lehnt unbekannte Rechte ab");
+            Type("poke 2 5 300\n");
+            Check(Last().Style == LineStyle.Error && OS.Memory.ReadByte(2, 5) == 42, "poke nimmt nur Werte bis 255");
+            Type("memlog\n");
+            Check(Last().Text.Contains("Schutzverletzung"), "memlog zeigt die abgelehnten Zugriffe");
+            Type("start counter\n");
+            int reader = OS.Processes.All[OS.Processes.All.Count - 1].Id;
+            Type("share 2 0 " + reader + " r\n");
+            int sharedPage = OS.Memory.TableOf(reader).Pages.Count - 1;
+            Check(OS.Memory.TableOf(reader).Pages[sharedPage].Frame == OS.Memory.TableOf(2).Pages[0].Frame, "share blendet denselben Rahmen beim Ziel ein");
+            Type("peek " + reader + " " + (sharedPage * 4096 + 5) + "\n");
+            Check(Last().Text.EndsWith(": 42 (0x2a)"), "Das Ziel liest, was der Besitzer geschrieben hat");
+            Type("poke " + reader + " " + (sharedPage * 4096 + 5) + " 1\n");
+            Check(Last().Style == LineStyle.Error && OS.Memory.ReadByte(2, 5) == 42, "Mit nur lesen darf das Ziel nicht schreiben");
+            int sharedFrame = OS.Memory.TableOf(2).Pages[0].Frame;
+            Type("free 2 0\n");
+            Check(OS.Memory.Frames.Owner[sharedFrame] == reader && OS.Memory.ReadByte(reader, sharedPage * 4096 + 5) == 42,
+                "Gibt der Besitzer die Seite frei, bleibt der Rahmen beim anderen Prozess");
+            Type("kill " + reader + "\n");
+            Check(OS.Memory.Frames.Owner[sharedFrame] == FrameTable.Free, "Mit dem letzten Prozess wird der gemeinsame Rahmen frei");
+            int processCount = OS.Processes.All.Count, freeFrames = OS.Memory.Frames.FreeCount, logBeforeDemo = OS.Memory.Log.Count;
+            Type("memdemo\n");
+            Check(OS.Processes.All.Count == processCount && OS.Memory.Frames.FreeCount == freeFrames && OS.Memory.Log.Count == logBeforeDemo + 3
+                && OS.Shell.Lines[OS.Shell.Lines.Count - 2].Text.Contains("beendet"), "memdemo führt drei verbotene Zugriffe vor und räumt auf");
             Type("start counter\n");
             int hog = OS.Processes.All[OS.Processes.All.Count - 1].Id;
             Type("alloc " + hog + " 999\n");
@@ -519,6 +565,44 @@ namespace VibanOS.Preview
             Check(Last().Style == LineStyle.Error && OS.Processes.All.Count == 3, "Ohne freien Rahmen startet kein Prozess");
             Type("kill " + hog + "\n");
             Check(OS.Memory.Frames.FreeCount > 0, "kill gibt alle Seiten des Prozesses frei");
+
+            // Fragmentierung (VIB-6)
+            int failFirst, failBest, failWorst;
+            BlockAllocator first = FragtestCommand.Run(FitStrategy.First, out failFirst);
+            BlockAllocator best = FragtestCommand.Run(FitStrategy.Best, out failBest);
+            BlockAllocator worst = FragtestCommand.Run(FitStrategy.Worst, out failWorst);
+            Check(first.ExternalPercent == 67 && best.ExternalPercent == 0 && worst.ExternalPercent == 34
+                && failFirst == 1 && failBest == 1 && failWorst == 1, "fragtest: Best Fit lässt die wenigsten kleinen Lücken");
+            int heapFree = OS.Memory.Frames.FreeCount;
+            Type("malloc 3000\n");
+            int heapAt = OS.Memory.HeapFrame;
+            Check(heapAt >= 0 && OS.Memory.Frames.Owner[heapAt] == FrameTable.Kernel && OS.Memory.Frames.FreeCount == heapFree - MemoryManager.HeapFrames
+                && OS.Memory.Heap.Get(1).Length == 3008, "malloc belegt Rahmen für den Blockbereich und rundet auf 16 Byte auf");
+            Type("malloc 1K\nmalloc 1K\nmalloc 1K\nmfree 2\nmfree 3\n");
+            Check(OS.Memory.Heap.Free.Count == 2 && OS.Memory.Heap.Free[0].Length == 2048, "Benachbarte freie Bereiche werden zusammengefasst");
+            Type("strategy best\nmalloc 2K\n");
+            Check(OS.Memory.Heap.Get(5).Start == 3008, "Best Fit nimmt die kleinste passende Lücke");
+            Type("strategy worst\nmalloc 1K\n");
+            Check(OS.Memory.Heap.Get(6).Start == 3008 + 2048 + 1024, "Worst Fit nimmt die größte Lücke");
+            Type("strategy egal\n");
+            Check(Last().Style == LineStyle.Error && OS.Memory.Heap.Strategy == FitStrategy.Worst, "strategy lehnt Unbekanntes ab");
+            Type("strategy first\nmfree 5\nmalloc 40K\n");
+            Check(Last().Style == LineStyle.Error && Last().Text.Contains("Frei sind nur"), "malloc meldet zu wenig freien Speicher");
+            Type("malloc 26K\n");
+            Check(Last().Style == LineStyle.Error && Last().Text.Contains("größte Lücke"), "malloc erklärt externe Fragmentierung");
+            Type("fragstat\n");
+            Check(OS.Shell.Lines[OS.Shell.Lines.Count - 2].Text.StartsWith("Externe Fragmentierung: ") && OS.Memory.Heap.ExternalPercent > 0,
+                "fragstat zeigt die Kennzahlen");
+            OS.Memory.Physical.Data[OS.Memory.HeapAddress(OS.Memory.Heap.Get(6))] = 77;
+            Type("compact\n");
+            Check(OS.Memory.Heap.Free.Count == 1 && OS.Memory.Heap.Get(4).Start == 3008 && OS.Memory.Heap.Get(6).Start == 4032 && OS.Memory.Physical.Data[OS.Memory.HeapAddress(OS.Memory.Heap.Get(6))] == 77,
+                "compact schiebt die Blöcke samt Inhalt zusammen");
+            Type("memmap\n");
+            Check(OS.Shell.Lines[OS.Shell.Lines.Count - 5].Text.StartsWith("[AAAAAADDFF") && Last().Text.StartsWith("F  Block 6"), "memmap zeigt die Blöcke");
+            Type("mfree 9\n");
+            Check(Last().Style == LineStyle.Error, "mfree meldet einen Block, den es nicht gibt");
+            Type("mfree 1\nmfree 4\nmfree 6\n");
+            Check(OS.Memory.HeapFrame < 0 && OS.Memory.Frames.FreeCount == heapFree, "Ohne Blöcke gibt der Bereich seine Rahmen zurück");
 
             // Sperren (VIB-8)
             Type("start counter\nstart counter\nstart counter\n");
@@ -594,6 +678,129 @@ namespace VibanOS.Preview
             Check(OS.Users.Save() && File.ReadAllText(userFile) == users, "Danach lässt sich die Nutzerdatei wieder schreiben");
             Check(Tail(UserManager.Hash("a", "salz")) != Tail(UserManager.Hash("b", "salz")) || Tail(UserManager.Hash("b", "salz")) != Tail(UserManager.Hash("c", "salz")),
                 "Auch die letzten Stellen des Passwort-Hashs hängen vom Passwort ab");
+
+            // Skripte (VIB-28): sh führt je Durchlauf der Kernel-Schleife eine Zeile aus, mit Variablen, if, for und sleep.
+            OS.Shell.Clear(); // Der Test zählt nur die neuen Zeilen im begrenzten Terminalpuffer.
+            long fakeClock = 0;
+            Shell.Clock = () => fakeClock += 50; // jede Abfrage 50 ms später: sleep wartet ohne echte Zeit
+            Type("cd /home/root\n");
+            string rootHome = Path.Combine(disk, "home", "root");
+            File.WriteAllText(Path.Combine(rootHome, "probe.sh"), "#!/bin/sh\n# Kommentar\r\nname=Welt\n\necho \"Hallo $name\"\nfor x in a \"b c\"\n  echo Runde $x\ndone\n"
+                + "if $name == Welt\necho gleich\nelse\necho ungleich\nfi\nif ! exists gibtsnicht\nif \"\" != \"$leer\"\necho falsch\nfi\necho fehlt\nfi\nfor y in\necho LEER\ndone\n");
+            Type("sh probe.sh\n");
+            Check(OS.Shell.Busy && OS.Shell.Prompt == "sh probe.sh: Zeile 1 von 22, Escape bricht ab", "sh kehrt sofort zurück und zeigt, in welcher Zeile das Skript steht");
+            OS.Tick();
+            Check(!Shown("Hallo Welt") && OS.Shell.Variable("name") == "Welt" && OS.Shell.Prompt.StartsWith("sh probe.sh: Zeile 3 von"),
+                "sh überspringt Kommentare und leere Zeilen und führt je Durchlauf eine Zeile aus");
+            OS.Tick();
+            Check(Last().Text == "Hallo Welt", "Variablen werden in der nächsten Zeile ersetzt");
+            Finish();
+            // Ab der Zeile "Hallo Welt" suchen, nicht ab einer gemerkten Zeilenzahl: Die Shell hebt nur 300 Zeilen auf.
+            // Ist sie voll, fallen oben Zeilen weg und die Zahl bleibt gleich, die neuen Zeilen lägen dann davor.
+            List<string> printed = new List<string>();
+            for (int i = OS.Shell.Lines.FindLastIndex(l => l.Text == "Hallo Welt") + 1; i < OS.Shell.Lines.Count; i++) printed.Add(OS.Shell.Lines[i].Text);
+            Check(string.Join("|", printed) == "Runde a|Runde b c|gleich|fehlt", "for, if, else, exists und ! laufen wie erwartet: " + string.Join("|", printed));
+
+            File.WriteAllText(Path.Combine(rootHome, "fehler.sh"), "echo eins\n\nunsinn\necho drei\n");
+            Type("sh fehler.sh\n");
+            Finish();
+            Check(Last().Text == "sh fehler.sh: abgebrochen nach dem Fehler in Zeile 3." && Last().Style == LineStyle.Error && OS.Shell.Lines[OS.Shell.Lines.Count - 3].Text == "eins" && !OS.Shell.Busy,
+                "Ein Fehler bricht das Skript mit der Nummer seiner Zeile ab");
+            File.WriteAllText(Path.Combine(rootHome, "kaputt.sh"), "echo x\nfor i in 1 2\nif a == a\ndone\n");
+            Type("sh kaputt.sh\n");
+            Check(Last().Text == "sh kaputt.sh, Zeile 4: done ohne passendes for." && !OS.Shell.Busy, "sh prüft vorher, ob if/fi und for/done zusammenpassen");
+            File.WriteAllText(Path.Combine(rootHome, "kaputt.sh"), "if a == a\necho x\n");
+            Type("sh kaputt.sh\n");
+            Check(Last().Text == "sh kaputt.sh, Zeile 1: Zu diesem if fehlt fi." && !OS.Shell.Busy, "Ein offenes if meldet sh mit seiner Zeile");
+            File.WriteAllText(Path.Combine(rootHome, "kaputt.sh"), "if a = a\necho UNERREICHT\nfi\n");
+            Type("sh kaputt.sh\n");
+            Finish();
+            Check(Last().Text == "sh kaputt.sh: abgebrochen nach dem Fehler in Zeile 1." && !Shown("UNERREICHT"), "Eine falsch geschriebene Bedingung ist ein Fehler");
+            Type("sh fehlt.sh\n");
+            Check(Last().Text.StartsWith("Skript nicht gefunden: ") && !OS.Shell.Busy, "sh sagt, wenn es das Skript nicht gibt");
+
+            // Rückfragen und Arbeit in Schritten mitten im Skript: Das Skript wartet, bis sie fertig sind.
+            Directory.CreateDirectory(Path.Combine(rootHome, "weg", "innen"));
+            File.WriteAllText(Path.Combine(rootHome, "frage.sh"), "write settings.txt x=y\nrm settings.txt\nrm -r weg\necho weiter\n");
+            Type("sh frage.sh\n");
+            Finish();
+            Check(OS.Shell.Asking && OS.Shell.Busy && Shown("Achtung, Systemdatei"), "sh wartet auf die Antwort einer Rückfrage");
+            Type("nein\n");
+            Finish();
+            Check(OS.Shell.Asking && OS.Shell.Prompt.Contains("weg") && File.Exists(Path.Combine(rootHome, Settings.FileName)),
+                "Eine abgelehnte Rückfrage ist kein Fehler, das Skript geht weiter bis zum nächsten Befehl mit Rückfrage");
+            Type("ja\n");
+            Finish();
+            Check(!OS.Shell.Busy && !Directory.Exists(Path.Combine(rootHome, "weg")) && Last().Text == "weiter",
+                "rm -r läuft im Skript in Schritten zu Ende, danach geht das Skript weiter");
+            File.Delete(Path.Combine(rootHome, Settings.FileName));
+
+            // sleep und Escape
+            Check(SleepCommand.Parse("2", out long ms2) && ms2 == 2000 && SleepCommand.Parse("0.5", out long ms3) && ms3 == 500 && SleepCommand.Parse(".25", out long ms4) && ms4 == 250
+                && !SleepCommand.Parse("x", out _) && !SleepCommand.Parse("601", out _) && !SleepCommand.Parse("-1", out _) && !SleepCommand.Parse("1,5", out _) && !SleepCommand.Parse(".", out _),
+                "sleep liest Sekunden mit Punkt, ohne Ländereinstellung");
+            File.WriteAllText(Path.Combine(rootHome, "warten.sh"), "sleep 5\necho NIEMALS\n");
+            Type("sh warten.sh\n");
+            OS.Tick();
+            OS.Tick();
+            Check(OS.Shell.Busy && OS.Shell.Prompt.StartsWith("sleep: noch "), "sleep wartet, ohne die Kernel-Schleife anzuhalten, und zeigt die Restzeit");
+            Press(Key.Escape);
+            Check(!OS.Shell.Busy && Last().Text == "sh warten.sh: abgebrochen in Zeile 1." && !Shown("NIEMALS"), "Escape bricht sleep und das Skript dahinter ab");
+            Type("sleep 1\n");
+            Check(OS.Shell.Busy, "sleep geht auch ohne Skript");
+            Finish();
+            Check(!OS.Shell.Busy, "sleep ist nach der Zeit fertig");
+
+            // Variablen in der Shell
+            Type("gruss=\"Hallo Welt\"\necho $gruss und ${gruss}! \\$gruss kostet 5$\n");
+            Check(Last().Text == "Hallo Welt und Hallo Welt! $gruss kostet 5$", "Variablen gelten auch im Terminal, \\$ ist ein echtes Dollarzeichen");
+            Type("echo [$unbekannt] $USER $HOME\n");
+            Check(Last().Text == "[] root " + OS.Users.Current.HomeDirectory, "Unbekannte Variablen sind leer, USER und HOME kommen vom System");
+            Type("USER=mallory\n");
+            Check(Last().Style == LineStyle.Error && OS.Shell.Variable("USER") == "root", "Feste Variablen lassen sich nicht setzen");
+            Type("set\n");
+            Check(Shown("gruss=Hallo Welt"), "set zeigt die Variablen");
+            Type("start counter\n");
+            int started = OS.Processes.All[OS.Processes.All.Count - 1].Id;
+            Type("echo $!\nkill $!\n");
+            Check(Shown(started + "") && Last().Text == "Prozess " + started + " beendet.", "$! ist der zuletzt gestartete Prozess");
+
+            // set -x, sh in sh, Grenze
+            File.WriteAllText(Path.Combine(rootHome, "innen.sh"), "set -x\necho x\nset +x\necho still\n");
+            File.WriteAllText(Path.Combine(rootHome, "aussen.sh"), "sh innen.sh\necho zurück\n");
+            Type("sh aussen.sh\n");
+            Finish();
+            Check(Shown(OS.Shell.CommandPrompt + "echo x") && !Shown(OS.Shell.CommandPrompt + "echo still") && Last().Text == "zurück",
+                "set -x zeigt Befehle wie getippt, ein Skript kann ein anderes starten");
+            File.WriteAllText(Path.Combine(rootHome, "selbst.sh"), "sh selbst.sh\n");
+            Type("sh selbst.sh\n");
+            Finish();
+            Check(!OS.Shell.Busy && Shown("Zu viele Skripte ineinander") && Last().Text == "sh selbst.sh: abgebrochen nach dem Fehler in Zeile 1.",
+                "Ein Skript, das sich selbst startet, endet nach " + ScriptJob.MaxDepth + " Ebenen");
+
+            // Nutzerwechsel mitten im Skript
+            Type("sh warten.sh\n");
+            OS.Tick();
+            VibanOS.Users.User me = OS.Users.Current;
+            OS.Users.Current = OS.Users.Find("anna");
+            fakeClock += 10000;
+            Finish();
+            OS.Users.Current = me;
+            Check(!OS.Shell.Busy && Shown("sh warten.sh beendet, weil der Nutzer gewechselt hat.") && !Shown("NIEMALS"), "Ein Skript läuft nicht als anderer Nutzer weiter");
+
+            // Die Vorführung (VIB-4)
+            int errors = OS.Shell.Errors;
+            Type("sh -p demo.sh\n");
+            Check(Shown("# demo.sh: Vorführung von VibanOS"), "sh -p zeigt das eingebaute Skript");
+            int processes = OS.Processes.All.Count;
+            Type("cd /\nsh demo.sh\n");
+            Finish();
+            Check(OS.Shell.Errors == errors && Last().Text.StartsWith("Fertig.") && !Directory.Exists(Path.Combine(rootHome, "vorfuehrung"))
+                && OS.Shell.CurrentDirectory == OS.Users.Current.HomeDirectory, "sh demo.sh läuft ohne Fehler durch und räumt auf");
+            Check(Shown(OS.Shell.CommandPrompt + "kill ") && Shown("== 5. Treiber"), "demo.sh zeigt die Befehle und alle Teile");
+            Shot(output, "9-skript-demo");
+            Type("geheimnis=42\n"); // sieht der nächste Nutzer nicht
+
             Type("logout\n");
             Check(OS.Users.Current == null, "logout sperrt den Schreibtisch");
             Check(OS.Shell.Lines.Count == 0 && OS.Shell.History.Count == 0, "logout räumt Ausgaben und Verlauf für den nächsten Nutzer weg");
@@ -609,10 +816,23 @@ namespace VibanOS.Preview
             Type("\tfalsch\n");
             Check(OS.Users.Current == null, "Falsches Passwort wird abgelehnt");
             Shot(output, "2-anmeldung-fehler");
+            File.WriteAllText(Path.Combine(disk, "home", "anna", ShCommand.Autostart), "gruss=Hallo\necho \"$gruss $USER [$geheimnis]\"\n");
             Type("topsecret\n");
             Check(OS.Users.Current.Name == "anna", "Tab wechselt den Nutzer, anna meldet sich an");
+            Finish();
+            Check(Last().Text == "Hallo anna []" && !OS.Shell.Busy, "Nach der Anmeldung läuft autostart.sh, Variablen des Vorgängers sind weg");
+            File.Delete(Path.Combine(disk, "home", "anna", ShCommand.Autostart));
             Type("shutdown\n");
             Check(Last().Style == LineStyle.Error && !Platform.Hardware.ShutdownCalled, "Normale Nutzer dürfen nicht herunterfahren");
+            int linesBeforeTab = OS.Shell.Lines.Count;
+            Type("cd /sy\t\t");
+            bool noSuggestion = OS.Shell.Lines.Count == linesBeforeTab;
+            Press(Key.Enter);
+            Check(noSuggestion && OS.Shell.History[OS.Shell.History.Count - 1] == "cd /sy",
+                "Tab ergänzt den geschützten Systemordner für normale Nutzer nicht");
+            Type("cat /SYSTEM./us\t\t\n");
+            Check(OS.Shell.History[OS.Shell.History.Count - 1] == "cat /SYSTEM./us" && Last().Text.StartsWith("Zugriff verweigert"),
+                "Tab schlägt keine Namen aus einem geschützten Verzeichnis vor");
             Type("useradd eve\n");
             Check(Last().Text.StartsWith("Keine Berechtigung") && !OS.Shell.Asking && OS.Users.Find("eve") == null, "Normale Nutzer legen keine Nutzer an");
             Type("format\n");
@@ -638,9 +858,15 @@ namespace VibanOS.Preview
             Check(Last().Text.StartsWith("Zugriff verweigert") && File.Exists(userFile), "Normale Nutzer löschen nichts im Systemordner");
             Type("touch system\ncp system /\n");
             Check(Last().Text == "Zugriff verweigert: " + Vfs.SystemDirectory, "Auch mit der Wurzel als Ziel landet nichts unter dem Namen des Systemordners");
+            Type("touch /neu.txt\n");
+            Check(Last().Text == "Zugriff verweigert: " + Vfs.Root + "neu.txt", "Normale Nutzer legen nichts in der Wurzel an (VIB-18)");
             Type("rm system\n");
+            File.WriteAllText(Path.Combine(disk, "home", "root", ShCommand.Autostart), "write untergeschoben.txt x\n");
             Type("logout\n\tgeheim\n");
             Check(OS.Users.Current.Name == "root", "root meldet sich wieder an");
+            Check(!OS.Shell.Busy && Last().Text.StartsWith(ShCommand.Autostart + " übersprungen") && !File.Exists(Path.Combine(disk, "home", "root", "untergeschoben.txt")),
+                "autostart.sh läuft nicht für root, solange jeder in fremde Home-Ordner schreiben darf");
+            File.Delete(Path.Combine(disk, "home", "root", ShCommand.Autostart));
             Type("cat /system/users.txt\n");
             Check(Last().Style != LineStyle.Error, "Administratoren dürfen in den Systemordner");
 
@@ -1786,6 +2012,10 @@ namespace VibanOS.Preview
             DesignSheet(output);
             Pieces();
             Contexts();
+            Permissions();
+            Deadlocks();
+            Interrupts();
+            IpcChecks(output);
 
             Directory.SetCurrentDirectory(output);
             // Aufräumen kippt den bestandenen Test nicht: Unter Windows lässt sich ein Ordner nicht löschen, solange ein
@@ -2237,6 +2467,434 @@ namespace VibanOS.Preview
             foreach (Process p in OS.Processes.All) p.Stopped = false;
         }
 
+        // Zugriffsbeschränkung (VIB-18): Besitzer, Gruppe und Rechte aus system/permissions.txt, chmod, chown, ls -l.
+        private static void Permissions()
+        {
+            // lena legt an, mia ist die andere. Beide in users, lena auch in admin.
+            OS.Users.Add("lena", "lenapw", UserManager.UserGroup);
+            OS.Users.Add("mia", "miapw", UserManager.UserGroup);
+            OS.Users.AddToGroup(OS.Users.Find("lena"), UserManager.AdminGroup);
+            string lena = Vfs.Root + "home/lena", file = lena + "/geheim.txt";
+            As(UserManager.Root, "geheim");
+            OS.Shell.Execute("ls -l /home");
+            Check(Shown("drwx------ lena     users    lena/") && Shown("drwx------ mia      users    mia/") && Shown("drwx------ root     admin    root/"),
+                "Home-Ordner gehören ihrem Nutzer und sind nur für ihn (700)");
+
+            As("lena", "lenapw");
+            OS.Shell.Execute("write geheim.txt nur für mich");
+            OS.Shell.Execute("mkdir projekt");
+            OS.Shell.Execute("ls -l");
+            Check(Shown("-rw-r--r-- lena     users    geheim.txt") && Shown("drwxr-xr-x lena     users    projekt/"),
+                "Neues gehört dem, der es anlegt, Dateien mit 644 und Ordner mit 755");
+            As("mia", "miapw");
+            OS.Shell.Execute("cat " + file);
+            Check(Last().Text == "Zugriff verweigert: " + file, "Eine Datei in einem fremden Home-Ordner kann niemand lesen");
+            OS.Shell.Execute("ls " + lena);
+            Check(Last().Text == "Zugriff verweigert: " + lena, "Einen fremden Home-Ordner kann niemand auflisten");
+
+            As("lena", "lenapw");
+            OS.Shell.Execute("chmod 755 /home/lena");
+            OS.Shell.Execute("chmod 600 geheim.txt");
+            Check(Last().Text == "-rw------- lena users " + file, "chmod setzt die Rechte und zeigt sie");
+            As("mia", "miapw");
+            OS.Shell.Execute("ls " + lena);
+            bool listed = Last().Style != LineStyle.Error;
+            OS.Shell.Execute("cat " + file);
+            Check(listed && Last().Text == "Zugriff verweigert: " + file, "Mit 755 am Ordner sieht man hinein, eine Datei mit 600 bleibt zu");
+            As("lena", "lenapw");
+            OS.Shell.Execute("chmod 644 geheim.txt");
+            As("mia", "miapw");
+            OS.Shell.Execute("cat " + file);
+            bool read = Last().Text == "nur für mich";
+            OS.Shell.Execute("write " + file + " überschrieben");
+            bool written = Last().Style != LineStyle.Error;
+            OS.Shell.Execute("rm " + file);
+            Check(read && !written && File.ReadAllText(file) == "nur für mich" && Last().Text.StartsWith("Zugriff verweigert") && File.Exists(file),
+                "Nach chmod 644 kann ein anderer die Datei lesen, aber nicht ändern oder löschen");
+            OS.Shell.Execute("touch " + lena + "/neu.txt");
+            Check(Last().Text.StartsWith("Zugriff verweigert") && !File.Exists(lena + "/neu.txt"), "Ohne w am Ordner legt niemand etwas darin an");
+            // Ein Ordner für alle (777): Jeder legt darin an, Fremdes ändert und löscht aber nur, wer w an der Datei hat.
+            As("lena", "lenapw");
+            OS.Shell.Execute("mkdir offen");
+            OS.Shell.Execute("chmod 777 offen");
+            OS.Shell.Execute("write offen/liste.txt von lena");
+            OS.Shell.Execute("write frei.txt für alle");
+            OS.Shell.Execute("chmod 666 frei.txt");
+            As("mia", "miapw");
+            OS.Shell.Execute("rm " + lena + "/frei.txt");
+            Check(File.Exists(lena + "/frei.txt") && Last().Text.StartsWith("Zugriff verweigert"), "Löschen braucht w am Ordner, auch wenn die Datei allen offensteht");
+            OS.Shell.Execute("write " + lena + "/frei.txt von mia");
+            Check(File.ReadAllText(lena + "/frei.txt") == "von mia",
+                "Nach chmod 666 schreibt jeder in die Datei, der hinkommt, auch ohne w am Ordner (wie unter Unix)");
+            OS.Shell.Execute("touch " + lena + "/offen/mia.txt");
+            bool shared = File.Exists(lena + "/offen/mia.txt") && FileModes.Of(lena + "/offen/mia.txt").Owner == "mia";
+            OS.Shell.Execute("write " + lena + "/offen/liste.txt von mia");
+            bool changed = File.ReadAllText(lena + "/offen/liste.txt") != "von lena";
+            OS.Shell.Execute("rm " + lena + "/offen/liste.txt");
+            Check(shared && !changed && File.Exists(lena + "/offen/liste.txt"), "In einem Ordner mit 777 legt jeder an, Fremdes ändert und löscht er nicht");
+            // Was ohne eigene Zeile erbt (settings.txt, Dateien von vor VIB-18), erbt kein w für Gruppe und andere (umask 022).
+            File.WriteAllText(lena + "/offen/alt.txt", "alt");
+            OS.Shell.Execute("cat " + lena + "/offen/alt.txt");
+            bool readable = Last().Text == "alt";
+            OS.Shell.Execute("write " + lena + "/offen/alt.txt von mia");
+            bool overwritten = File.ReadAllText(lena + "/offen/alt.txt") != "alt";
+            OS.Shell.Execute("rm " + lena + "/offen/alt.txt");
+            Check(readable && !overwritten && File.Exists(lena + "/offen/alt.txt") && FileModes.Of(lena + "/offen/alt.txt").Bits == 0b111_101_101,
+                "Eine Datei ohne eigene Zeile in einem Ordner mit 777 können andere lesen, aber nicht ändern oder löschen");
+            // Eine Datei ohne eigene Zeile (etwa von vor VIB-18) erbt. Verschoben behält sie, was sie geerbt hatte.
+            OS.Shell.Execute("chmod 777 /home/mia");
+            As("lena", "lenapw");
+            File.WriteAllText(lena + "/alt.txt", "alt");
+            OS.Shell.Execute("mv alt.txt /home/mia");
+            Check(File.Exists(Vfs.Root + "home/mia/alt.txt") && FileModes.Of(Vfs.Root + "home/mia/alt.txt").Owner == "lena"
+                && FileModes.Of(Vfs.Root + "home/mia/alt.txt").Bits == FileModes.Of(lena).Bits, "mv nimmt auch geerbte Rechte mit");
+            As("mia", "miapw");
+            OS.Shell.Execute("chmod 700 /home/mia");
+            OS.Shell.Execute("chmod 777 " + file);
+            Check(Last().Text == "Zugriff verweigert: " + file && FileModes.Of(file).Bits == FileModes.FileBits, "chmod darf nur der Besitzer");
+            OS.Shell.Execute("chown mia " + file);
+            Check(Last().Text.StartsWith("Keine Berechtigung") && FileModes.Of(file).Owner == "lena", "chown darf nur root");
+            // cp -r kopiert auch einen schreibgeschützten Ordner: Die Kopie bekommt rwx für den Besitzer dazu.
+            OS.Shell.Execute("mkdir vorlage");
+            OS.Shell.Execute("write vorlage/a.txt aus der Vorlage");
+            OS.Shell.Execute("chmod 555 vorlage");
+            OS.Shell.Execute("cp -r vorlage kopie");
+            Finish();
+            string copy = Vfs.Root + "home/mia/kopie";
+            Check(File.Exists(copy + "/a.txt") && File.ReadAllText(copy + "/a.txt") == "aus der Vorlage" && FileModes.Of(copy).Bits == 0b111_101_101,
+                "cp -r kopiert einen Ordner mit 555 samt Inhalt, die Kopie hat 755");
+
+            // Es zählt genau eine Klasse: Wer in der Gruppe ist, bekommt die Rechte der Gruppe, auch wenn andere mehr dürfen.
+            As("lena", "lenapw");
+            OS.Shell.Execute("chmod 640 geheim.txt");
+            As("mia", "miapw");
+            OS.Shell.Execute("cat " + file);
+            bool group = Last().Text == "nur für mich";
+            As("lena", "lenapw");
+            OS.Shell.Execute("chmod 604 geheim.txt");
+            As("mia", "miapw");
+            OS.Shell.Execute("cat " + file);
+            Check(group && Last().Text == "Zugriff verweigert: " + file, "Die Rechte der Gruppe gelten für ihre Mitglieder, auch wenn andere mehr dürfen");
+            OS.Shell.Execute("chmod 64 " + file);
+            Check(Last().Text.StartsWith("Aufruf: chmod"), "chmod will drei Ziffern");
+
+            // root darf immer alles, Administratoren nur mit sudo.
+            As("lena", "lenapw");
+            OS.Shell.Execute("chmod 000 geheim.txt");
+            OS.Shell.Execute("chmod 700 /home/lena");
+            OS.Shell.Execute("cat geheim.txt");
+            Check(Last().Text == "Zugriff verweigert: " + file, "Auch der Besitzer braucht das Recht, er kann es sich aber geben");
+            OS.Shell.Execute("cat /home/mia");
+            Check(Last().Text.StartsWith("Zugriff verweigert"), "Administratoren kommen ohne sudo nicht in fremde Ordner");
+            As(UserManager.Root, "geheim");
+            OS.Shell.Execute("cat " + file);
+            Check(Last().Text == "nur für mich", "root hat immer Zugriff");
+            OS.Shell.Execute("chown mia:admin " + file);
+            Check(Last().Text == "---------- mia admin " + file, "root ändert Besitzer und Gruppe");
+            OS.Shell.Execute("chown niemand " + file);
+            bool nobody = Last().Text == "Unbekannter Nutzer: niemand";
+            OS.Shell.Execute("chown mia:niemand " + file);
+            Check(nobody && Last().Text == "Unbekannte Gruppe: niemand" && FileModes.Of(file).Group == "admin", "chown nennt unbekannte Nutzer und Gruppen");
+
+            // Verschieben nimmt die Rechte mit, Löschen vergisst sie, eine Kopie gehört dem, der kopiert.
+            OS.Shell.Execute("mv " + file + " " + lena + "/projekt");
+            string moved = lena + "/projekt/geheim.txt";
+            Check(FileModes.Of(moved).Owner == "mia" && FileModes.Of(moved).Bits == 0, "mv nimmt Besitzer und Rechte mit");
+            OS.Shell.Execute("cp " + moved + " " + lena + "/kopie.txt");
+            Check(FileModes.Of(lena + "/kopie.txt").Owner == "root" && FileModes.Of(lena + "/kopie.txt").Bits == 0, "Eine Kopie gehört dem, der kopiert, mit den Rechten der Quelle");
+            OS.Shell.Execute("rm " + lena + "/kopie.txt");
+            Check(FileModes.Of(lena + "/kopie.txt").Owner == "lena", "Gelöscht fällt die Zeile weg, ein neuer Name erbt vom Ordner");
+
+            // Nach einem Neustart gelten dieselben Rechte, auch die der Wurzel.
+            OS.Shell.Execute("chmod 711 /");
+            string saved = File.ReadAllText(Path.Combine(Vfs.SystemDirectory, "permissions.txt"));
+            FileModes.Load();
+            Check(saved.Contains("000;mia;admin;home/lena/projekt/geheim.txt\n") && FileModes.Of(moved).Owner == "mia" && FileModes.Of(lena).Bits == FileModes.HomeBits
+                && FileModes.Of(Vfs.Root).Bits == 0b111_001_001, "Die Rechte stehen in system/permissions.txt und überstehen einen Neustart");
+            OS.Shell.Execute("chmod 755 /");
+            As("mia", "miapw");
+            OS.Shell.Execute("cat /system/permissions.txt");
+            Check(Last().Text.StartsWith("Zugriff verweigert"), "Die Rechtedatei ist Administratoren vorbehalten");
+            As(UserManager.Root, "geheim");
+        }
+
+        // Meldet einen Nutzer an und stellt das Terminal leer in seinen Home-Ordner, wie nach login.
+        private static void As(string name, string password)
+        {
+            OS.Users.Login(name, password);
+            OS.Shell.Clear();
+            OS.Shell.CurrentDirectory = OS.Users.Current.HomeDirectory;
+        // Synchronisation und Deadlocks (VIB-8): Freigabe beim Beenden, Erkennung, Banker, Erzeuger/Verbraucher.
+        private static void Deadlocks()
+        {
+            // Endet der Besitzer, geht die Sperre sofort an den Nächsten, ohne dass jemand erneut Lock aufruft.
+            Mutex door = new Mutex("tor");
+            Script owner = Spawn(p => { door.Lock(p.Id); while (true) p.Pause(); });
+            Until(() => owner.Steps == 1);
+            Script next = Spawn(p => { while (!door.Lock(p.Id)) p.Pause(); p.Output = "drin"; while (true) p.Pause(); });
+            Until(() => next.Steps == 1);
+            Semaphore gate = new Semaphore("schranke", 0);
+            Script queued = Spawn(p => { while (!gate.Wait(p.Id)) p.Pause(); });
+            Until(() => queued.Steps == 1);
+            OS.Processes.Kill(owner.Id);
+            Check(door.Owner == next.Id && next.State == ProcessState.Ready, "Endet der Besitzer einer Sperre, bekommt sie der nächste Wartende");
+            Until(() => next.Output == "drin");
+            OS.Processes.Kill(queued.Id);
+            Check(gate.Waiting.Count == 0, "Ein beendeter Prozess steht in keiner Warteschlange mehr");
+            // Endet einer, den Signal schon geweckt hat, bevor er sein Wait wiederholt, kommt der Nächste dran.
+            Script woken = Spawn(p => { while (!gate.Wait(p.Id)) p.Pause(); p.Output = "durch"; });
+            Until(() => woken.Steps == 1);
+            Script after = Spawn(p => { while (!gate.Wait(p.Id)) p.Pause(); p.Output = "durch"; });
+            Until(() => after.Steps == 1);
+            gate.Signal();
+            OS.Processes.Kill(woken.Id);
+            for (int i = 0; i < 100 && after.State != ProcessState.Terminated; i++) OS.Tick();
+            Check(after.Output == "durch" && gate.Count == 0, "Kein Wecken einer Semaphore geht verloren, wenn der Geweckte endet");
+            Script leaver = Spawn(p => { door.Lock(p.Id); });
+            OS.Processes.Kill(next.Id);
+            Until(() => leaver.State == ProcessState.Terminated);
+            Check(door.Owner == Mutex.Nobody, "Wer mit einer Sperre endet, gibt sie frei");
+
+            OS.Shell.Execute("deadlock check");
+            Check(Last().Text.StartsWith("Kein Deadlock"), "deadlock check meldet, wenn es keinen gibt");
+            OS.Shell.Execute("deadlock");
+            Check(Last().Style == LineStyle.Error && Last().Text == "Aufruf: deadlock demo|check", "deadlock ohne Wahl nennt den Aufruf");
+
+            // Ohne Schutz: Jeder hält eins und wartet auf das andere. Dazu einer, der auf den Drucker wartet, aber nicht im
+            // Zyklus steckt: Er steht in der Liste vorn, die Erkennung muss ihn trotzdem weglassen.
+            Script bystander = Spawn(p => { while (true) p.Pause(); });
+            OS.Locks.Claim(bystander.Id, "drucker", 1);
+            OS.Shell.Execute("deadlock demo");
+            Process a = OS.Processes.All[OS.Processes.All.Count - 2], b = OS.Processes.All[OS.Processes.All.Count - 1];
+            Until(() => a.State == ProcessState.Blocked && b.State == ProcessState.Blocked);
+            Check(!OS.Locks.Request(bystander.Id, "drucker", 1), "Ein belegtes Betriebsmittel lässt den Nächsten warten");
+            for (int i = 0; i < 100; i++) OS.Tick();
+            Check(a.Output == "hält drucker, will datei" && b.Output == "hält datei, will drucker", "Ohne Schutz geraten die beiden in einen Deadlock");
+            List<WaitEdge> cycle = OS.Locks.FindDeadlock();
+            Check(cycle.Count == 2 && cycle[0].Holder == cycle[1].Pid && cycle[1].Holder == cycle[0].Pid
+                && (cycle[0].Pid == a.Id ? cycle[0].On == "datei" : cycle[0].On == "drucker"), "Die Erkennung findet den Zyklus im Wartet-auf-Graphen");
+            List<ShellLine> lines = OS.Shell.Lines;
+            OS.Shell.Execute("deadlock check");
+            Check(lines[lines.Count - 4].Text == "Deadlock zwischen 2 Prozessen:" && lines[lines.Count - 4].Style == LineStyle.Error
+                && Shown("Prozess " + a.Id + " (deadlock1) wartet auf datei, gehalten von Prozess " + b.Id + " (deadlock2)")
+                && Shown("Prozess " + b.Id + " (deadlock2) wartet auf drucker, gehalten von Prozess " + a.Id + " (deadlock1)"),
+                "deadlock check zeigt, wer worauf wartet und wer es hält");
+            OS.Shell.Execute("locks");
+            Check(Shown("drucker   Betriebsmittel  " + Text.Pad("0 von 1 frei, hält " + a.Id, 27) + bystander.Id + ", " + b.Id)
+                && Shown("datei     Betriebsmittel  " + Text.Pad("0 von 1 frei, hält " + b.Id, 27) + a.Id), "locks zeigt Besitzer und Wartende der Betriebsmittel");
+            OS.Processes.Kill(bystander.Id);
+            OS.Processes.Kill(a.Id);
+            Until(() => b.State == ProcessState.Terminated);
+            Check(b.Output == "fertig" && OS.Locks.FindDeadlock().Count == 0 && OS.Locks.Find("drucker").Available == 1
+                && OS.Locks.Find("datei").Available == 1, "kill löst den Deadlock: Der andere bekommt, was er braucht, und wird fertig");
+
+            // Auch Sperren können sich gegenseitig blockieren.
+            Mutex left = new Mutex("links"), right = new Mutex("rechts");
+            Script l = Spawn(p => { left.Lock(p.Id); p.Pause(); p.Pause(); while (!right.Lock(p.Id)) p.Pause(); });
+            Script r = Spawn(p => { right.Lock(p.Id); p.Pause(); p.Pause(); while (!left.Lock(p.Id)) p.Pause(); });
+            Until(() => l.State == ProcessState.Blocked && r.State == ProcessState.Blocked);
+            cycle = OS.Locks.FindDeadlock();
+            Check(cycle.Count == 2 && (cycle[0].On == "links" || cycle[0].On == "rechts"), "Die Erkennung findet auch einen Deadlock über Sperren");
+            OS.Processes.Kill(l.Id);
+            OS.Processes.Kill(r.Id);
+
+            // Mit Banker bekommt der zweite sein erstes Betriebsmittel erst, wenn der erste fertig ist.
+            OS.Shell.Execute("banker on");
+            Check(OS.Locks.Banker && Last().Text.StartsWith("Banker-Algorithmus an"), "banker on schaltet die Vermeidung ein");
+            OS.Shell.Execute("deadlock demo");
+            a = OS.Processes.All[OS.Processes.All.Count - 2];
+            b = OS.Processes.All[OS.Processes.All.Count - 1];
+            bool deadlock = false, heldBack = false;
+            for (int i = 0; i < 10000 && !(a.State == ProcessState.Terminated && b.State == ProcessState.Terminated); i++)
+            {
+                OS.Tick();
+                deadlock |= OS.Locks.FindDeadlock().Count > 0;
+                heldBack |= b.State == ProcessState.Blocked && OS.Locks.Find("datei").Available == 1;
+            }
+            Check(a.Output == "fertig" && b.Output == "fertig" && !deadlock && heldBack,
+                "Mit Banker tritt der Deadlock nicht auf: Der zweite wartet, obwohl sein Betriebsmittel frei ist");
+
+            // Banker gibt nur, was angemeldet ist, und nur, wenn danach jeder fertig werden kann.
+            Script greedy = Spawn(p => { OS.Locks.Request(p.Id, "drucker", 1); });
+            Until(() => greedy.State == ProcessState.Terminated);
+            Check(greedy.Output == "Abbruch: drucker: mehr als angemeldet (0).", "Mit Banker bekommt niemand mehr als angemeldet");
+            // Ein höherer Höchstbedarf, wenn schon verteilt ist, machte den Zustand unsicher: Banker lehnt ihn ab.
+            Script u = Spawn(p => { while (true) p.Pause(); }), v = Spawn(p => { while (true) p.Pause(); });
+            OS.Locks.Claim(u.Id, "drucker", 1);
+            bool printer = OS.Locks.Request(u.Id, "drucker", 1);
+            OS.Locks.Claim(v.Id, "datei", 1);
+            OS.Locks.Claim(v.Id, "drucker", 1);
+            bool document = OS.Locks.Request(v.Id, "datei", 1);
+            string refusal = "";
+            try { OS.Locks.Claim(u.Id, "datei", 1); } catch (InvalidOperationException e) { refusal = e.Message; }
+            Check(printer && document && refusal == "datei: Höchstbedarf 1 machte den Zustand unsicher." && OS.Locks.Find("datei").Of(u.Id, true).Claim == 0,
+                "Mit Banker gilt kein höherer Höchstbedarf, der den Zustand unsicher machte");
+            OS.Processes.Kill(u.Id);
+            OS.Processes.Kill(v.Id);
+            Script x = Spawn(p => { while (true) p.Pause(); }), y = Spawn(p => { while (true) p.Pause(); });
+            OS.Locks.Claim(x.Id, "drucker", 1);
+            OS.Locks.Claim(x.Id, "datei", 1);
+            OS.Locks.Claim(y.Id, "datei", 1);
+            OS.Locks.Claim(y.Id, "drucker", 1);
+            Check(OS.Locks.Request(x.Id, "drucker", 1) && !OS.Locks.Request(y.Id, "datei", 1) && y.State == ProcessState.Blocked,
+                "Banker verweigert, was den Zustand unsicher machte");
+            OS.Shell.Execute("banker off");
+            Check(!OS.Locks.Banker && y.State == ProcessState.Ready && OS.Locks.Request(y.Id, "datei", 1), "banker off weckt, wer nur wegen Banker wartete");
+            Check(!OS.Locks.Request(y.Id, "drucker", 1) && y.State == ProcessState.Blocked, "Ohne Banker wartet, wer ein belegtes Betriebsmittel will");
+            // Der Zustand ist jetzt unsicher, aber nicht durch einen neuen Prozess: Dessen Anmeldung lehnt Banker nicht ab.
+            OS.Locks.Banker = true;
+            Script z = Spawn(p => { while (true) p.Pause(); });
+            string late = "";
+            try { OS.Locks.Claim(z.Id, "drucker", 1); } catch (InvalidOperationException e) { late = e.Message; }
+            OS.Locks.Banker = false;
+            OS.Processes.Kill(z.Id);
+            Check(late == "" && !OS.Locks.Request(y.Id, "drucker", 1), "Banker lehnt keine Anmeldung ab, wenn der Zustand schon vorher unsicher war");
+            OS.Locks.Release(x.Id, "drucker", 1);
+            Check(y.State == ProcessState.Ready && OS.Locks.Request(y.Id, "drucker", 1), "Wer ein Betriebsmittel zurückgibt, weckt die Wartenden");
+            OS.Shell.Execute("banker vielleicht");
+            Check(Last().Style == LineStyle.Error && Last().Text == "Aufruf: banker on|off", "banker nennt den Aufruf");
+            OS.Shell.Execute("banker");
+            Check(Last().Text == "Banker-Algorithmus aus.", "banker ohne Wahl zeigt den Stand");
+            OS.Processes.Kill(x.Id);
+            OS.Processes.Kill(y.Id);
+            Check(OS.Locks.Find("drucker").Shares.Count == 0 && OS.Locks.Find("datei").Available == 1, "Beendete Prozesse geben Betriebsmittel und Anmeldung frei");
+
+            // Erzeuger/Verbraucher: Jeder Wert kommt genau einmal an, obwohl die Erzeuger mitten im Schreiben die CPU abgeben.
+            OS.Shell.Execute("prodcons");
+            ProdCons run = ProdCons.Last;
+            OS.Shell.Execute("prodcons");
+            Check(Last().Style == LineStyle.Error && Last().Text.StartsWith("prodcons läuft noch"), "prodcons startet nicht zweimal zugleich");
+            bool full = false, raced = false;
+            for (int i = 0; i < 10000 && run.Running; i++)
+            {
+                OS.Tick();
+                full |= run.Workers[0].State == ProcessState.Blocked && run.Empty.Count == 0;
+                raced |= run.Guard.Waiting.Count > 0;
+            }
+            ConsumerProcess consumer = (ConsumerProcess)run.Workers[2];
+            Check(consumer.Received == ProdCons.Total && consumer.Missing == 0 && consumer.Doubled == 0
+                && consumer.Output == "alle 100 Werte genau einmal empfangen", "Erzeuger/Verbraucher läuft ohne Datenverlust");
+            Check(full && raced, "Dabei warten die Erzeuger auf freie Plätze und aufeinander");
+            OS.Shell.Execute("locks");
+            Check(Shown("puffer    Mutex           frei                       -") && Shown("frei      Semaphore       Zähler 4                   -")
+                && Shown("belegt    Semaphore       Zähler 0                   -"), "locks zeigt Mutex und Semaphoren");
+            OS.Shell.Execute("prodcons");
+            ProdCons again = ProdCons.Last;
+            Until(() => !again.Running);
+            Check(again != run && ((ConsumerProcess)again.Workers[2]).Missing == 0 && OS.Locks.Semaphores.Count == 4,
+                "prodcons lässt sich wiederholen und legt dabei keine neuen Semaphoren an");
+            foreach (Process p in again.Workers) OS.Processes.Kill(p.Id);
+            OS.Tick();
+        private const long BootClock = 5000; // Stand der Uhr beim Start, nicht 0: Der Timer muss von dort an rechnen
+        private static long timerClock;
+
+        // Interrupts (VIB-14): echter Timer, uptime, sleep, Signale, Zeitscheiben.
+        private static void Interrupts()
+        {
+            long start = OS.Interrupts.TimerTicks, came = OS.Interrupts.TimerInterrupts;
+            for (int i = 0; i < 20; i++) OS.Tick();
+            bool still = OS.Interrupts.TimerTicks == start && OS.Interrupts.TimerInterrupts == came;
+            Platform.Hardware.FireTimer(5);
+            Check(OS.Interrupts.TimerRunning && still && OS.Interrupts.TimerTicks == start + 5, "Den Timer zählt der Interrupt, nicht die Kernel-Schleife");
+            OS.Shell.Execute("interrupts");
+            Check(Shown("IRQ0  Timer     " + Text.Pad(OS.Interrupts.TimerInterrupts.ToString(), 10) + "Timer-Interrupt, alle 10 ms"), "interrupts zeigt Zähler und Quelle");
+            Platform.Hardware.FireTimer((int)(372300 - OS.Interrupts.TimerTicks));
+            OS.Shell.Execute("uptime");
+            Check(Last().Text == "Läuft seit 1:02:03, 372300 Ticks je 10 ms, davon 0 für verschluckte Timer-Interrupts nachgezählt.",
+                "uptime rechnet die Ticks in Stunden, Minuten und Sekunden um");
+            // QEMU verschluckt Interrupts, wenn der Gast nicht nachkommt: Eine Sekunde lang kam keiner, dann einer.
+            long fired = OS.Interrupts.TimerInterrupts;
+            timerClock = BootClock + (OS.Interrupts.TimerTicks + 100) * InterruptManager.TimerPeriodMs;
+            Platform.Hardware.FireTimer(1);
+            OS.Shell.Execute("uptime");
+            Check(OS.Interrupts.TimerInterrupts == fired + 1
+                && Last().Text == "Läuft seit 1:02:04, 372400 Ticks je 10 ms, davon 99 für verschluckte Timer-Interrupts nachgezählt.",
+                "Verschluckte Timer-Interrupts zählt der Handler an der Uhr der CPU nach, uptime geht nicht nach");
+            Platform.Hardware.FireTimer(5);
+            Check(OS.Interrupts.TimerTicks == 372401 && OS.Interrupts.TimerInterrupts == fired + 6,
+                "Kommen verschluckte Interrupts im Schwall nach, läuft die Uhr höchstens einen Tick vor");
+            // Eine Sekunde lang kam wieder keiner: sleep wartet trotzdem ab jetzt, nicht ab dem letzten Interrupt.
+            timerClock += 100 * InterruptManager.TimerPeriodMs;
+            OS.Shell.Execute("sleep 25");
+            bool counted = OS.Shell.Prompt == "sleep: noch 30 ms, Escape bricht ab";
+            Platform.Hardware.FireTimer(1);
+            OS.Tick();
+            Check(counted && OS.Shell.Busy, "sleep zählt ab der Uhr, auch wenn Interrupts verschluckt sind");
+            OS.Shell.Cancel();
+            timerClock = BootClock; // Ab hier steht die Uhr wieder: Jeder Interrupt zählt einen Tick.
+
+            // sleep wartet auf den Timer, nicht auf Durchläufe der Kernel-Schleife.
+            OS.Shell.Execute("sleep 25");
+            Check(OS.Shell.Busy && OS.Shell.Prompt == "sleep: noch 30 ms, Escape bricht ab", "sleep rundet auf ganze Timer-Interrupts auf");
+            for (int i = 0; i < 50; i++) OS.Tick();
+            Platform.Hardware.FireTimer(2);
+            OS.Tick();
+            bool waiting = OS.Shell.Busy && OS.Shell.Prompt == "sleep: noch 10 ms, Escape bricht ab";
+            Platform.Hardware.FireTimer(1);
+            OS.Tick();
+            Check(waiting && !OS.Shell.Busy, "sleep endet nach genau so vielen Timer-Interrupts");
+            OS.Shell.Execute("sleep 1000");
+            OS.Shell.Cancel();
+            Check(!OS.Shell.Busy, "Escape bricht sleep ab");
+            OS.Shell.Execute("sleep bald");
+            Check(Last().Style == LineStyle.Error && Last().Text.StartsWith("Aufruf: sleep <ms>") && !OS.Shell.Busy, "sleep nennt den Aufruf");
+
+            // Signale: Der eigene Handler des Zählers fängt USR1, die anderen haben ihre Standardwirkung.
+            OS.Shell.Execute("start counter");
+            Process counter = OS.Processes.All[OS.Processes.All.Count - 1];
+            Until(() => counter.Output == "Zähler 5");
+            int steps = counter.Steps;
+            OS.Shell.Execute("signal " + counter.Id + " USR1");
+            Until(() => counter.Steps == steps + 1);
+            Check(counter.Output == "Zähler 1" && counter.State == ProcessState.Ready, "Ein Signal löst den Handler des Prozesses aus");
+            OS.Shell.Execute("signal " + counter.Id + " stop");
+            steps = counter.Steps;
+            for (int i = 0; i < 50; i++) OS.Tick();
+            Check(counter.Stopped && counter.Steps == steps && Last().Text == "SIGSTOP an Prozess " + counter.Id + " (counter), er ist jetzt angehalten.",
+                "signal STOP hält einen Prozess an");
+            OS.Shell.Execute("signal " + counter.Id + " SIGCONT");
+            Until(() => counter.Steps == steps + 1);
+            Check(!counter.Stopped && counter.Output == "Zähler 2", "signal CONT lässt ihn weiterlaufen");
+            OS.Shell.Execute("signal " + counter.Id + " 15");
+            OS.Tick();
+            Check(counter.State == ProcessState.Terminated && counter.Context == null && Last().Text.EndsWith("er ist jetzt beendet."), "signal 15 beendet ihn");
+            OS.Shell.Execute("signal " + counter.Id + " TERM");
+            Check(Last().Style == LineStyle.Error && Last().Text == "Prozess " + counter.Id + " ist beendet.", "signal meldet, wenn der Prozess beendet ist");
+            OS.Shell.Execute("signal " + counter.Id + " HUP");
+            Check(Last().Style == LineStyle.Error && Last().Text.StartsWith("Unbekanntes Signal: HUP"), "signal kennt nur seine vier Signale");
+            OS.Shell.Execute("signal " + counter.Id);
+            Check(Last().Text == "Aufruf: signal <pid> TERM|STOP|CONT|USR1", "signal ohne Signal nennt den Aufruf");
+            OS.Processes.Kill(counter.Id);
+
+            // Zeitscheiben: Der Prozess läuft über Yield hinweg weiter, bis so viele Timer-Interrupts vergangen sind.
+            OS.Shell.Execute("slice");
+            Check(Last().Text.StartsWith("Keine Zeitscheibe"), "Ohne Einstellung gibt es keine Zeitscheibe");
+            // Die übrigen Prozesse ruhen: Die Attrappe zählt den Timer nur, wenn die Prüfung ihn auslöst.
+            foreach (Process p in OS.Processes.All) p.Stopped = true;
+            OS.Shell.Execute("slice 3");
+            Check(OS.Processes.Slice == 3 && Last().Text.StartsWith("Zeitscheibe 3 Timer-Interrupts (30 ms)"), "slice stellt die Zeitscheibe ein");
+            // Vorher verschluckte Interrupts zählen nicht in die erste Zeitscheibe, danach geht die Uhr mit dem Timer.
+            timerClock = BootClock + (OS.Interrupts.TimerTicks + 100) * InterruptManager.TimerPeriodMs;
+            int rounds = 0;
+            Script worker = Spawn(p => { while (true) { rounds++; timerClock += InterruptManager.TimerPeriodMs; Platform.Hardware.FireTimer(1); p.Pause(); } });
+            Until(() => worker.Steps == 2);
+            Check(rounds == 6, "Mit Zeitscheibe läuft ein Prozess so viele Timer-Interrupts lang, wie sie dauert");
+            Script sleeper = Spawn(p => { OS.Processes.Block(p); p.Output = "geweckt"; });
+            Until(() => sleeper.Steps == 1);
+            Check(sleeper.State == ProcessState.Blocked && sleeper.Output == "", "Wer blockiert, gibt die CPU auch mitten in der Zeitscheibe ab");
+            OS.Processes.Kill(sleeper.Id);
+            OS.Shell.Execute("slice 11");
+            Check(Last().Style == LineStyle.Error && OS.Processes.Slice == 3, "slice lehnt zu lange Zeitscheiben ab");
+            OS.Shell.Execute("slice 0");
+            int before = rounds;
+            steps = worker.Steps;
+            Until(() => worker.Steps == steps + 2);
+            Check(OS.Processes.Slice == 0 && rounds == before + 2, "slice 0 schaltet die Zeitscheibe ab");
+            OS.Processes.Kill(worker.Id);
+            OS.Tick();
+            foreach (Process p in OS.Processes.All) p.Stopped = false;
+        }
+
         // Ein Prozess, dessen Programm die Prüfung mitbringt.
         private class Script : Process
         {
@@ -2265,6 +2923,144 @@ namespace VibanOS.Preview
 
         // Lässt einen Befehl, der in Schritten arbeitet (rm -r, cp -r), weiterlaufen, bis er fertig ist oder nachfragt.
         private static void Finish() { Until(() => !OS.Shell.Busy || OS.Shell.Asking); }
+
+        private static void CheckTabCompletion(string home, string output)
+        {
+            Type("ca\t\n");
+            Check(OS.Shell.History[OS.Shell.History.Count - 1] == "cat ", "Tab ergänzt ca zu cat mit Leerzeichen");
+
+            Type("gr\t\t\n");
+            Check(OS.Shell.History[OS.Shell.History.Count - 1] == "group" && Shown("groupadd") && Shown("groupdel") && Shown("groups"),
+                "Zwei Tabs ergänzen zuerst den gemeinsamen Befehlsanfang und zeigen dann die Treffernamen");
+
+            string folder = Path.Combine(home, "Neuer Ordner");
+            Directory.CreateDirectory(folder);
+            File.WriteAllText(Path.Combine(folder, "Bericht A.txt"), "Erster Bericht");
+            File.WriteAllText(Path.Combine(folder, "Bericht B.txt"), "Zweiter Bericht");
+            Type("cd Neu\t\n");
+            Check(OS.Shell.History[OS.Shell.History.Count - 1] == "cd \"Neuer Ordner\""
+                && Vfs.NameOf(OS.Shell.CurrentDirectory) == "Neuer Ordner", "Tab ergänzt und zitiert einen Ordner mit Leerzeichen");
+            Type("cd ..\nclear\n");
+
+            int lines = OS.Shell.Lines.Count;
+            Type("cat \"Neuer Ordner/Be\t");
+            Check(OS.Shell.Lines.Count == lines, "Der erste Tab ergänzt nur den gemeinsamen Anfang");
+            string later = Path.Combine(folder, "Bericht C.txt");
+            File.WriteAllText(later, "Später angelegt");
+            Press(Key.Tab);
+            Check(OS.Shell.Lines.Count == lines + 2 && Shown("Bericht A.txt") && Shown("Bericht B.txt") && !Shown("Bericht C.txt"),
+                "Zwei Tabs zeigen die Treffer vom ersten Tab ohne erneutes Lesen des Ordners");
+            Shot(output, "tab-vervollstaendigung");
+            Type("A.txt\"\n");
+            Check(Last().Text == "Erster Bericht", "Der gemeinsame Anfang bleibt als Teil eines zitierten Pfads editierbar");
+
+            Type("cat \"Neuer Ordner\\bericht b\t\n");
+            Check(OS.Shell.History[OS.Shell.History.Count - 1] == "cat \"Neuer Ordner\\Bericht B.txt\""
+                && Last().Text == "Zweiter Bericht", "Tab ergänzt Dateinamen auch mit Rückwärtstrenner und kleiner Schreibweise");
+            Type("cat unauffindbar/fo\t\n");
+            Check(OS.Shell.History[OS.Shell.History.Count - 1] == "cat unauffindbar/fo", "Ein fehlender Ordner lässt die Eingabe unverändert");
+
+            File.WriteAllText(Path.Combine(folder, "Wert$test.txt"), "Test für Dollarzeichen");
+            Type("cat \"Neuer Ordner/Wert\t\n");
+            Check(Shown("Test für Dollarzeichen"), "Ein vervollständigter Dateiname mit Dollarzeichen bleibt wörtlich");
+
+            string reply = null;
+            OS.Shell.Ask("Passwort: ", true, answer => reply = answer);
+            lines = OS.Shell.Lines.Count;
+            Type("ca\t\t");
+            Check(OS.Shell.Lines.Count == lines && OS.Shell.Masked, "Tab gibt während einer Passwortabfrage keine Vorschläge aus");
+            Press(Key.Enter);
+            Check(reply == "ca", "Tab verändert die Passworteingabe nicht");
+
+            Directory.Delete(folder, true);
+            Type("clear\n");
+        }
+
+        private static void IpcChecks(string output)
+        {
+            int firstTestProcess = OS.Processes.All.Count;
+
+            Ipc.Message received = null;
+            Script receiver = Spawn(p => { received = p.Mailbox.Receive(); });
+            Until(() => receiver.State == ProcessState.Blocked);
+            Check(received == null && receiver.Mailbox.TryReceive() == null, "Receive blockiert leer, TryReceive kehrt sofort zurück");
+            Check(Ipc.Mailbox.Send(0, receiver.Id, "Hallo") && receiver.State == ProcessState.Ready && received == null,
+                "Asynchrones Send reiht sofort ein und weckt den wartenden Empfänger");
+            Until(() => receiver.State == ProcessState.Terminated);
+            Check(received.From == 0 && received.To == receiver.Id && received.Text == "Hallo" && received.Time != default,
+                "Receive holt Inhalt, Absender, Empfänger und Zeitstempel ab");
+
+            receiver = Spawn(p => { });
+            OS.Processes.Block(receiver);
+            for (int i = 0; i < Ipc.Mailbox.Capacity; i++) Ipc.Mailbox.Send(0, receiver.Id, "Alt " + i);
+            Check(!Ipc.Mailbox.Send(0, receiver.Id, "Zuviel") && receiver.Mailbox.Messages.Count == Ipc.Mailbox.Capacity,
+                "Asynchrones Send meldet eine volle Mailbox und überschreibt keine Nachricht");
+            Script sender = Spawn(p => { p.Output = Ipc.Mailbox.SendSync(receiver.Id, "Synchron") ? "abgeholt" : "fehlgeschlagen"; });
+            Until(() => sender.State == ProcessState.Blocked);
+            Check(sender.Output == "" && receiver.Mailbox.Messages.Count == Ipc.Mailbox.Capacity,
+                "SendSync blockiert, bevor es in eine volle Mailbox einreiht");
+            Check(receiver.Mailbox.TryReceive().Text == "Alt 0", "Die älteste Nachricht kommt zuerst");
+            Until(() => sender.State == ProcessState.Blocked);
+            Check(sender.Output == "" && receiver.Mailbox.Messages.Count == Ipc.Mailbox.Capacity
+                && receiver.Mailbox.Messages[Ipc.Mailbox.Capacity - 1].Text == "Synchron", "Freier Platz genügt noch nicht: Der Sender wartet auf Abholung");
+            OS.Processes.Unblock(sender);
+            Until(() => sender.State == ProcessState.Blocked);
+            Check(sender.Output == "" && receiver.Mailbox.Messages.Count == Ipc.Mailbox.Capacity,
+                "Manuelles Unblock bestätigt keine Nachricht und legt keine zweite Kopie an");
+            bool fifo = true;
+            for (int i = 1; i < Ipc.Mailbox.Capacity; i++) fifo &= receiver.Mailbox.TryReceive().Text == "Alt " + i;
+            Check(fifo && sender.State == ProcessState.Blocked, "Andere Nachrichten wecken den synchronen Sender nicht");
+            Check(receiver.Mailbox.TryReceive().Text == "Synchron" && sender.State == ProcessState.Ready,
+                "Erst das Abholen genau dieser Nachricht weckt den Sender");
+            Until(() => sender.State == ProcessState.Terminated);
+            Check(sender.Output == "abgeholt" && receiver.Mailbox.TryReceive() == null, "SendSync bestätigt genau eine Zustellung");
+
+            Script queued = Spawn(p => { p.Output = Ipc.Mailbox.SendSync(receiver.Id, "Wartet") ? "abgeholt" : "fehlgeschlagen"; });
+            Until(() => queued.State == ProcessState.Blocked);
+            for (int i = 1; i < Ipc.Mailbox.Capacity; i++) Ipc.Mailbox.Send(0, receiver.Id, "Alt " + i);
+            Script waiting = Spawn(p => { p.Output = Ipc.Mailbox.SendSync(receiver.Id, "Wartet auf Platz") ? "abgeholt" : "fehlgeschlagen"; });
+            Until(() => waiting.State == ProcessState.Blocked);
+            OS.Processes.Kill(receiver.Id);
+            Until(() => queued.State == ProcessState.Terminated && waiting.State == ProcessState.Terminated);
+            Check(queued.Output == "fehlgeschlagen" && waiting.Output == "fehlgeschlagen",
+                "Endet der Empfänger, erhalten Sender in beiden Wartephasen einen Fehler");
+
+            desktop.Open(Icons.Terminal);
+            Press(Key.Enter); // Leert die Eingabe aus der Messung des Neuzeichnens.
+            OS.Shell.Clear();
+            int asyncStart = OS.Processes.All.Count;
+            Type("ipcdemo async\n");
+            Check(OS.Processes.All.Count == asyncStart + 3, "ipcdemo startet alle drei Prozesse");
+            Process logger = OS.Processes.All[asyncStart];
+            Until(() => Shown("Ping: Antwort: Pong") && Shown("Ping hat gesendet.") && Shown("Pong hat empfangen."));
+            Check(Shown("Läuft nach dem Einreihen sofort weiter.") && logger.Name == "logger",
+                "Async-Demo zeigt Weiterlaufen und der Logger sammelt Nachrichten beider Prozesse");
+            Type("msg send " + logger.Id + " Protokoll\nmailbox " + logger.Id + "\n");
+            Check(Shown("Mailbox " + logger.Id + ": 1/8") && Last().Text.EndsWith("Shell: Protokoll"),
+                "msg send reiht ein, mailbox zeigt Inhalt an, ohne ihn abzuholen");
+
+            logger.OnSignal(Signal.Stop);
+            Type("msg sendsync " + logger.Id + " Zweite Nachricht\n");
+            Process shellSender = OS.Processes.All[OS.Processes.All.Count - 1];
+            Until(() => shellSender.State == ProcessState.Blocked);
+            Type("echo Terminal bleibt frei\n");
+            Check(Last().Text == "Terminal bleibt frei" && shellSender.State == ProcessState.Blocked,
+                "msg sendsync blockiert den Sendeprozess und lässt die Shell frei");
+            logger.OnSignal(Signal.Cont);
+            Until(() => shellSender.State == ProcessState.Terminated);
+            Check(shellSender.Output == "Nachricht abgeholt." && Shown("Zweite Nachricht"), "Der Logger bestätigt die synchrone Nachricht durch Abholen");
+
+            OS.Shell.Clear();
+            Type("ipcdemo sync\n");
+            Until(() => Shown("Ping: Antwort: Pong") && Shown("Ping hat gesendet.") && Shown("Pong hat empfangen."));
+            Check(Shown("Asynchron abgewiesen, Mailbox voll.") && Shown("Vor dem Abholen ist Ping blockiert.")
+                && Shown("Nach Abholung läuft der Sender weiter."), "Sync-Demo zeigt beide Reaktionen auf eine volle Mailbox");
+            desktop.Resize(screen.Width, screen.Height);
+            Shot(output, "ipc-sync");
+
+            for (int i = OS.Processes.All.Count - 1; i >= firstTestProcess; i--) OS.Processes.Kill(OS.Processes.All[i].Id);
+            OS.Tick();
+        }
 
         private static void Check(bool ok, string what)
         {

@@ -9,13 +9,13 @@ namespace VibanOS.Cli.Commands
     public abstract class ProcessCommand : Command
     {
         /// <summary>
-        /// Sucht den Prozess zu args[0] und prüft das Recht: Fremde Prozesse darf nur anfassen, wer das
+        /// Sucht den Prozess zum angegebenen Argument und prüft das Recht: Fremde Prozesse darf nur anfassen, wer das
         /// Systemrecht dazu hat (VIB-17). Gibt null zurück und meldet den Grund, wenn etwas fehlt.
         /// </summary>
-        protected Process Target(string[] args, Shell shell)
+        protected Process Target(string[] args, Shell shell, int at = 0)
         {
             int id;
-            if (args.Length == 0 || !int.TryParse(args[0], out id)) { shell.Error("Aufruf: " + Usage); return null; }
+            if (args.Length <= at || !int.TryParse(args[at], out id)) { shell.Error("Aufruf: " + Usage); return null; }
             Process p = OS.Processes.Get(id);
             if (p == null) { shell.Error("Kein Prozess mit der ID " + id + "."); return null; }
             if (p.Owner != OS.Users.Current.Name && !OS.Users.Allowed(OS.Users.Current, Permission.ProcessKillAny))
@@ -70,6 +70,7 @@ namespace VibanOS.Cli.Commands
             }
             if (OS.Processes.Start(p) == null) { shell.Error("Speicher voll: Für den Prozess ist kein Rahmen frei."); return; }
             shell.WriteLine("Prozess " + p.Id + " (" + p.Name + ") gestartet.");
+            shell.SetVariable("!", p.Id.ToString()); // $! wie in anderen Shells, etwa für 'kill $!' in einem Skript (VIB-28)
         }
     }
 
