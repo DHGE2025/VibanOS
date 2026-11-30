@@ -106,6 +106,9 @@ VibanOS/
   Interrupts/      Interrupt-Verzeichnis, Signale
 docs/
   architektur.md   Aufbau, Zuordnung der Aufgaben, Regeln für COSMOS
+  befehle.md       Alle Shell-Befehle mit Beispielen
+  vorfuehrung.md   Ablauf der Präsentation
+  *.md             Eine Seite je Teilsystem (Liste in index.md), Vorlage in vorlage-thema.md
   design/          Designsheet mit allen Tokens
 tools/
   Preview/         Selbsttest und Bildschirmfotos ohne VM
