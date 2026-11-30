@@ -414,7 +414,8 @@ namespace VibanOS.Gui
                 if (edge != 0) { StartResize(w, edge, x, y); return; }
                 if (!w.Contains(x, y)) continue;
                 int control = w.ControlAt(x, y);
-                if (control == Window.CloseButton) { Close(w); return; }
+                // Der Editor fragt bei ungesicherten Änderungen erst nach und schließt sich danach selbst (CloseRequested).
+                if (control == Window.CloseButton) { if (w.AskClose()) Close(w); else Focus(w); return; }
                 if (control == Window.MinimizeButton) { Minimize(w); return; }
                 if (control == Window.ZoomButton && w.CanZoom) { Zoom(w); return; }
                 Focus(w);
@@ -569,14 +570,16 @@ namespace VibanOS.Gui
             string name;
             if (icon == Icons.Files) { w = new FilesWindow(); name = "dateien"; }
             else if (icon == Icons.Terminal) { w = new TerminalWindow(); name = "terminal"; }
+            else if (icon == Icons.Editor) { w = new EditorWindow(); name = "editor"; }
             else if (icon == Icons.Activity) { w = new ActivityWindow(); name = "aktivität"; }
             else if (icon == Icons.Settings) { w = new SettingsWindow(); name = "optionen"; } // ps zeigt Namen bis 10 Zeichen
             else { w = new AboutWindow(); name = "info"; }
             // Jede offene App ist ein Prozess, sonst fehlt sie in ps und in der Aktivitätsanzeige.
             w.Process = OS.Processes.Start(new AppProcess(name));
             // Neue Fenster leicht versetzt, damit sie sich nicht genau überdecken. Das Terminal steht vorn,
-            // Dateien (ganz links im Dock) bekommt den letzten Platz.
-            int slot = icon == Icons.Files ? Icons.Count - 1 : icon - Icons.Terminal;
+            // Dateien (ganz links im Dock) bekommt den letzten Platz. Der Editor kam später dazu (VIB-29): Er steht links
+            // oben vor allen, damit die übrigen ihre Plätze behalten und er nicht genau über Dateien aufgeht.
+            int slot = icon == Icons.Files ? 4 : icon == Icons.Editor ? -1 : icon > Icons.Editor ? icon - Icons.Terminal - 1 : icon - Icons.Terminal;
             w.X = (scene.Width - w.Width) / 2 + (slot - 1) * T.Space.XXL * 3;
             w.Y = T.Size.MenuBar + T.Space.XL + slot * T.Space.XXL;
             // Auf einem kleinen Bildschirm bleiben Fensterknöpfe und Zeilenanfänge sichtbar.
@@ -696,6 +699,15 @@ namespace VibanOS.Gui
             {
                 Process p = apps[i] != null ? apps[i].Process : null;
                 if (p != null && (p.State == ProcessState.Terminated || OS.Processes.Get(p.Id) != p)) Close(apps[i]);
+                else if (apps[i] != null && apps[i].CloseRequested) Close(apps[i]);
+            }
+            // 'edit' im Terminal und ein Doppelklick in Dateien melden eine Datei für den Editor an (VIB-29).
+            string edit = EditorWindow.TakeRequest();
+            if (edit != null && !Locked && !SessionLocked)
+            {
+                Open(Icons.Editor);
+                EditorWindow editor = apps[Icons.Editor] as EditorWindow;
+                if (editor != null) editor.OpenPath(edit);
             }
             if (Locked && login.LockExpired(now)) OS.Changed = true;
             if (!wasLocked && Locked) login.Appear();

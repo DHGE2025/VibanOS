@@ -26,6 +26,7 @@ namespace VibanOS.Cli
             shell.Register(new TouchCommand());
             shell.Register(new CatCommand());
             shell.Register(new WriteCommand());
+            shell.Register(new EditCommand()); // Texteditor (VIB-29)
             shell.Register(new RmCommand());
             shell.Register(new CpCommand());
             shell.Register(new MvCommand());

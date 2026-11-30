@@ -119,7 +119,8 @@ namespace VibanOS
             while (KeyboardManager.TryReadKey(out key))
             {
                 OS.Interrupts.Raise(InterruptManager.Keyboard);
-                desktop.OnKey(Translate(key.Key), key.KeyChar);
+                Gui.Key translated = Translate(key);
+                desktop.OnKey(translated, translated == Gui.Key.Save ? '\0' : key.KeyChar);
             }
             desktop.OnMouse(MouseManager.X, MouseManager.Y, MouseManager.LeftButton);
             // Die Einstellungen haben die Auflösung umgeschaltet: Der Canvas hat jetzt einen neuen, anders großen Puffer.
@@ -171,8 +172,12 @@ namespace VibanOS
             return ran;
         }
 
-        private static Gui.Key Translate(Sys.Input.Key key)
+        private static Gui.Key Translate(KeyEvent e)
         {
+            Sys.Input.Key key = e.Key;
+            // Strg+S sichert im Editor (VIB-29). Nur dieses Kürzel: AltGr meldet sich womöglich auch als Strg, und AltGr+S
+            // ergibt auf der deutschen Belegung kein Zeichen, das verloren ginge.
+            if (key == Sys.Input.Key.S && ((e.Modifiers & ConsoleModifiers.Control) != 0 || KeyboardManager.ControlPressed)) return Gui.Key.Save;
             switch (key)
             {
                 case Sys.Input.Key.Enter: return Gui.Key.Enter;
@@ -189,6 +194,8 @@ namespace VibanOS
                 case Sys.Input.Key.Delete: return Gui.Key.Delete;
                 case Sys.Input.Key.F2: return Gui.Key.F2;
                 case Sys.Input.Key.F8: return Gui.Key.F8;
+                case Sys.Input.Key.Home: return Gui.Key.Home;
+                case Sys.Input.Key.End: return Gui.Key.End;
                 default: return Gui.Key.None;
             }
         }
