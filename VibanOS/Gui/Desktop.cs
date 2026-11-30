@@ -167,13 +167,20 @@ namespace VibanOS.Gui
         private int resizeEdge, resizeX, resizeY, startX, startY, startWidth, startHeight;
         private int lastSecond = -1, lastMinute = -1;
         private bool wasLocked = true;
+        private WallpaperStyle paintedWallpaper;
 
         public Desktop(int width, int height)
         {
             login.Clock = () => Clock(); // auch eine später eingesetzte Uhr (Selbsttest) gilt für die Anmeldung
             wallpaper = new Surface(width, height);
             scene = new Surface(width, height);
-            Wallpaper.Render(wallpaper);
+            PaintWallpaper();
+        }
+
+        private void PaintWallpaper()
+        {
+            paintedWallpaper = Settings.Background;
+            Wallpaper.Render(wallpaper, paintedWallpaper);
         }
 
         /// <summary>Das nächste Frame zeichnet alles neu. Der Selbsttest prüft damit, ob das stückweise Neuzeichnen dasselbe Bild ergibt.</summary>
@@ -196,7 +203,7 @@ namespace VibanOS.Gui
             transitions.Clear();
             wallpaper = new Surface(width, height);
             scene = new Surface(width, height);
-            Wallpaper.Render(wallpaper);
+            PaintWallpaper();
             for (int i = 0; i < apps.Length; i++)
             {
                 Window w = apps[i];
@@ -644,6 +651,11 @@ namespace VibanOS.Gui
                 string[] rows = ResizeCursors[shape - 1];
                 cursorX -= rows[0].Length / 2 * k;
                 cursorY -= rows.Length / 2 * k;
+            }
+            if (paintedWallpaper != Settings.Background)
+            {
+                PaintWallpaper();
+                Redraw();
             }
             bool moved = cursorX != drawnX || cursorY != drawnY || Settings.LargeCursor != drawnLarge || shape != drawnShape;
             if (!OS.Changed && !moved) return false;

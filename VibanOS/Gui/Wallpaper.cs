@@ -1,10 +1,11 @@
 using System;
+using VibanOS.Core;
 using VibanOS.Graphics;
 using T = VibanOS.Design.Tokens;
 
 namespace VibanOS.Gui
 {
-    /// <summary>Hintergrundbild: weicher Farbverlauf aus den Wall-Tokens, einmal beim Start berechnet.</summary>
+    /// <summary>Hintergrundbilder aus sanften Farbverläufen. Die Vorschau nutzt dieselbe Zeichnung.</summary>
     public static class Wallpaper
     {
         private const int Cell = 8; // Der Verlauf wird in 1/8 Auflösung berechnet und dann weich vergrößert.
@@ -12,9 +13,16 @@ namespace VibanOS.Gui
         // Streumuster (Bayer 4x4). Verteilt den Rundungsfehler, damit im Verlauf keine Streifen entstehen.
         private static readonly int[] Dither = { 0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5 };
 
-        public static void Render(Surface target)
+        private static readonly uint[] Dusk = { T.Color.WallBase1, T.Color.WallBase2, T.Color.WallBlob1, T.Color.WallBlob2, T.Color.WallBlob3, T.Color.WallBlob4 };
+        private static readonly uint[] Aurora = { T.Color.AuroraBase1, T.Color.AuroraBase2, T.Color.AuroraBlob1, T.Color.AuroraBlob2, T.Color.AuroraBlob3, T.Color.AuroraBlob4 };
+        private static readonly uint[] Ocean = { T.Color.OceanBase1, T.Color.OceanBase2, T.Color.OceanBlob1, T.Color.OceanBlob2, T.Color.OceanBlob3, T.Color.OceanBlob4 };
+
+        public static void Render(Surface target, WallpaperStyle style = WallpaperStyle.Abendrot)
         {
-            // ponytail: läuft einmal beim Boot über alle Pixel. Wird der Start zu langsam, Cell erhöhen.
+            uint[] colors = Dusk;
+            if (style == WallpaperStyle.Nordlicht) colors = Aurora;
+            else if (style == WallpaperStyle.Tiefsee) colors = Ocean;
+            // Nur bei einem Wechsel des Motivs oder der Auflösung neu berechnen.
             // Gerechnet wird in echten Pixeln, bei Retina (Scale 2) also mit doppelt so großen Zellen.
             int width = target.PixelWidth, height = target.PixelHeight, cell = Cell * target.Scale;
             int lw = width / cell + 2, lh = height / cell + 2;
@@ -27,12 +35,12 @@ namespace VibanOS.Gui
                 {
                     float u = i * cell / (float)width, v = j * cell / (float)height;
                     c[0] = c[1] = c[2] = 0;
-                    Blend(c, T.Color.WallBase1, 1);
-                    Blend(c, T.Color.WallBase2, v > 1 ? 1 : v);
-                    Blend(c, T.Color.WallBlob1, Blob(u, v, aspect, 0.18f, 0.20f, 0.75f) * 0.85f);
-                    Blend(c, T.Color.WallBlob4, Blob(u, v, aspect, 0.78f, 0.05f, 0.60f) * 0.70f);
-                    Blend(c, T.Color.WallBlob2, Blob(u, v, aspect, 0.72f, 0.80f, 0.70f) * 0.90f);
-                    Blend(c, T.Color.WallBlob3, Blob(u, v, aspect, 1.00f, 1.05f, 0.50f) * 0.95f);
+                    Blend(c, colors[0], 1);
+                    Blend(c, colors[1], v > 1 ? 1 : v);
+                    Blend(c, colors[2], Blob(u, v, aspect, 0.18f, 0.20f, 0.75f) * 0.85f);
+                    Blend(c, colors[5], Blob(u, v, aspect, 0.78f, 0.05f, 0.60f) * 0.70f);
+                    Blend(c, colors[3], Blob(u, v, aspect, 0.72f, 0.80f, 0.70f) * 0.90f);
+                    Blend(c, colors[4], Blob(u, v, aspect, 1.00f, 1.05f, 0.50f) * 0.95f);
                     for (int k = 0; k < 3; k++) low[(j * lw + i) * 3 + k] = (int)(c[k] * 256);
                 }
             }

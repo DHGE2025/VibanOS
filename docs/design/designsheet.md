@@ -15,6 +15,8 @@ So sieht es zusammengesetzt aus:
 
 ![Systemeinstellungen](einstellungen.png)
 
+![Hintergrundauswahl](einstellungen-hintergrund.png)
+
 ![Dateien](dateien.png)
 
 ## Regeln
@@ -80,6 +82,10 @@ Alle Farben sind `0xAARRGGBB`. Werte mit Deckkraft unter `FF` scheinen durch.
 | -- | -- | -- |
 | `WallBase1`, `WallBase2` | `#140F3D`, `#2A1B6B` | Grundverlauf von oben nach unten |
 | `WallBlob1` bis `WallBlob4` | `#7B3FE4`, `#E4477E`, `#FF9552`, `#2A7BEA` | weiche Farbflecken. `WallBlob1` → `WallBlob2` ist auch der Verlauf des Logos |
+| `AuroraBase1`, `AuroraBase2` | `#091F27`, `#133B44` | Grundverlauf Nordlicht |
+| `AuroraBlob1` bis `AuroraBlob4` | `#11B59E`, `#20496D`, `#4D7A80`, `#197E74` | Farbflecken Nordlicht |
+| `OceanBase1`, `OceanBase2` | `#0D1734`, `#17325B` | Grundverlauf Tiefsee |
+| `OceanBlob1` bis `OceanBlob4` | `#237CC6`, `#395387`, `#75B9E0`, `#22346D` | Farbflecken Tiefsee |
 | `Folder`, `FolderBack` | `#5AB4F5`, `#3A8FDB` | Ordnersymbol in der App Dateien und im Dock: vorn die Mappe, dahinter Reiter und Rückseite |
 | `Shadow` | `#000000` | Schattenfarbe, die Deckkraft kommt aus `T.Shadow` |
 | `SnapAlpha` | 64 von 255 | Vorschau beim Andocken: `Accent` mit dieser Deckkraft, Rahmen in `Border` |
@@ -128,6 +134,7 @@ Eingabefelder sind Pillen: Der Radius ist die halbe Höhe.
 | `Size.AvatarSmall` | 64 | Nutzerbild in der Nutzerwahl des Anmeldebildschirms, der gewählte Nutzer hat einen Ring in `Accent` |
 | `Size.Sidebar` | 180 | Seitenleiste der Systemeinstellungen und der App Dateien |
 | `Size.ToggleWidth`, `Size.ToggleHeight` | 38, 22 | Schalter an/aus, die Höhe gilt auch für die Auswahl Deutsch/US |
+| `Size.WallpaperThumbWidth` × `Size.WallpaperThumbHeight` | 112 × 64 | Vorschau eines Hintergrundbilds in den Einstellungen |
 | `Size.Swatch` | 20 | Farbpunkt der Akzentfarbe und Symbol in der Seitenleiste |
 | `Size.CursorScale` | 2 | Vergrößerung des großen Mauszeigers |
 | `Size.ResizeGrab` | 4 | So weit greift ein Fensterrand zum Größerziehen, innen wie außen |
@@ -180,6 +187,7 @@ Fenster bewegen sich kurz und ruhig, nie verspielt. Die Werte stehen in `T.Motio
 - **Terminal**: Fläche `Sunken`, Schrift `Fonts.Mono`, Rand `M`. Ausgaben in `TextPrimary`, frühere Eingaben und Hinweise in `TextSecondary`, Fehler in `Danger`, Einfügemarke in `Accent`.
 - **Eingabefeld**: Höhe `Size.Field`, Pillenform, 1-px-Rahmen. Platzhalter in `TextSecondary`. Die Einfügemarke in `Accent` wie im Terminal, `Size.Caret` breit, blinkt im Takt `Motion.Blink`. Im leeren Feld steht sie direkt vor dem Platzhalter, sonst hinter dem letzten Zeichen oder Punkt. Nimmt das Feld gerade nichts an (Nutzerwahl offen, Sperre nach Fehlversuchen), fehlt sie.
 - **Systemeinstellungen** (`Gui/SettingsWindow.cs`): links eine Seitenleiste in `TitleBar`, Breite `Size.Sidebar`, die gewählte Seite als Fläche in `Accent` mit Radius `S`. Rechts der Seitentitel in `Fonts.Display`, darunter Gruppen in `Grouped` mit Radius `M` und Rahmen, Zeilen von `Size.Field` + `Space.M`, getrennt durch `Separator`. Beschriftung links in `Fonts.Body`, das Bedienelement rechtsbündig mit Abstand `L`. Eine Meldung steht unter dem Inhalt der Seite: ein Fehler in `Danger`, ein Hinweis in `Warning`.
+- **Hintergrundauswahl**: Drei Karten in `Grouped` mit Radius `M`, Abstand und Innenrand `Space.S`. Die Vorschau nutzt Radius `S`, darunter steht der Name in einer Zeile von `Size.Row`. Die gewählte Karte steht in `Accent` mit Text in `TextOnAccent`.
 - **Dateien** (`Gui/FilesWindow.cs`): dieselbe Seitenleiste mit den Orten. Rechts oben eine Leiste von `Size.Field` + 2 × `Space.S` mit Zurück-Knopf und „Neuer Ordner“ in `Raised`, Radius `S`. Ist eine Zeile gewählt, stehen links davon „Umbenennen“ und „Löschen“, so breit wie ihre Beschriftung plus 2 × `Space.M`, mit Abstand `Space.S`. Beim Umbenennen steht an der Stelle des Namens ein Feld in `Sunken` mit Rahmen in `Border`, Radius `S`, `Space.XS` niedriger als die Zeile, die Einfügemarke in `Accent` steht still wie im Terminal und lässt sich mit den Pfeiltasten verschieben. Passt der Name nicht hinein, zeigt das Feld den Ausschnitt um die Marke. Die Rückfrage vor dem Löschen ersetzt die Statuszeile: links die Frage in `TextPrimary`, rechts „Abbrechen“ in `Raised` und „Löschen“ in `Danger` mit Text in `TextOnAccent`, beide `Size.Row` hoch. Rot, weil sich Löschen nicht rückgängig machen lässt. Bei einer Systemdatei (etwa `settings.txt`) kommt stattdessen eine Warnung: Die Liste wird mit `Scrim` abgedunkelt, darüber mittig eine Tafel in `TitleBar` mit Rahmen in `Border`, Radius `M`, Fensterschatten, höchstens 340 breit, Innenrand `Space.L`. Oben „ACHTUNG: SYSTEMDATEI“ in `Fonts.Caption` und `Warning`, darunter die Frage in `Fonts.Strong`, die Erklärung umbrochen in `TextSecondary`, unten rechts „Abbrechen“ in `Raised` und „Löschen“ in `Danger` oder „Umbenennen“ in `Accent`, beide `Size.Field` hoch. Darunter die Liste in Zeilen von `Size.Row`, jede zweite in `Grouped`, die gewählte in `Accent`. Die Vorschau einer Datei steht in `Fonts.Mono` auf `Sunken` wie im Terminal und bricht lange Zeilen genauso um. Die Spalte „Art“ nennt nur Endungen bis vier Zeichen, damit sie in ihre Breite passt. Unten eine Statuszeile in `TextSecondary`, Meldungen dort in `Danger`. Ein leerer Ordner und eine leere Datei sagen das mittig in `TextTertiary`.
 - **Schalter**: Pille `Size.ToggleWidth` × `Size.ToggleHeight`, an in `Accent`, aus in `Track`, weißer Knopf (`TextOnAccent`).
 - **Auswahl** (zwei Felder, z. B. Deutsch/US): Pille in `Sunken`, das gewählte Feld in `Raised` und `Fonts.Strong`, das andere in `TextSecondary`.
@@ -196,4 +204,4 @@ Fenster bewegen sich kurz und ruhig, nie verspielt. Die Werte stehen in `T.Motio
 dotnet run --project tools/Preview
 ```
 
-Das schreibt die Bilder nach `preview/`. Nach einer Änderung am Design `designsheet.png`, `4-schreibtisch.png` (als `schreibtisch.png`), `1-anmeldung.png` (als `anmeldung.png`), `5-minimieren.png` (als `minimieren.png`) und `6-einstellungen.png` (als `einstellungen.png`) von dort nach `docs/design/` kopieren.
+Das schreibt die Bilder nach `preview/`. Nach einer Änderung am Design `designsheet.png`, `4-schreibtisch.png` (als `schreibtisch.png`), `1-anmeldung.png` (als `anmeldung.png`), `5-minimieren.png` (als `minimieren.png`), `6-einstellungen.png` (als `einstellungen.png`) und `einstellungen-hintergrund.png` von dort nach `docs/design/` kopieren.
