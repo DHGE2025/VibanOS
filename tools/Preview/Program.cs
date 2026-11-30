@@ -5,6 +5,7 @@ using System.IO;
 using System.IO.Compression;
 using System.Reflection;
 using VibanOS.Cli;
+using VibanOS.Cli.Commands;
 using VibanOS.Core;
 using VibanOS.Drivers;
 using VibanOS.FileSystem;
@@ -323,6 +324,104 @@ namespace VibanOS.Preview
             }
             Check(allRefuse && !File.Exists(Path.Combine(home, "eins")) && !Directory.Exists(Path.Combine(home, "eins")),
                 "Auch ls, cd, mkdir, touch und cat nehmen keinen Namen zu viel");
+
+            // Ordner samt Inhalt kopieren und löschen (VIB-26). Beides arbeitet in Schritten, je Durchlauf der Kernel-Schleife einer (OS.Tick).
+            Type("mkdir baum\nmkdir baum/ast\nmkdir baum/ast/zweig\nmkdir baum/leer\nwrite baum/wurzel.txt Wurzel\nwrite baum/ast/zweig/spitze.txt Spitze\n");
+            byte[] big = new byte[200 * 1024]; // größer als ein Schritt von cp -r
+            new Random(26).NextBytes(big);
+            File.WriteAllBytes(Path.Combine(home, "baum", "ast", "gross.bin"), big);
+            Type("cp -r baum kopie\n");
+            bool stepwise = OS.Shell.Busy && OS.Shell.Prompt.StartsWith("cp -r: ") && !Directory.Exists(Path.Combine(home, "kopie"));
+            Type("ls\n");
+            Check(stepwise && OS.Shell.History[OS.Shell.History.Count - 1] == "cp -r baum kopie",
+                "cp -r kehrt sofort zurück und arbeitet in Schritten, bis dahin nimmt die Shell keine Befehle an");
+            Finish();
+            Check(!OS.Shell.Busy && File.ReadAllText(Path.Combine(home, "kopie", "wurzel.txt")) == "Wurzel"
+                && File.ReadAllText(Path.Combine(home, "kopie", "ast", "zweig", "spitze.txt")) == "Spitze" && Directory.Exists(Path.Combine(home, "kopie", "leer"))
+                && File.ReadAllBytes(Path.Combine(home, "kopie", "ast", "gross.bin")).AsSpan().SequenceEqual(big)
+                && Last().Text == "Kopiert nach " + Vfs.Combine(OS.Users.Current.HomeDirectory, "kopie") + " mit 3 Dateien und 3 Unterordnern.",
+                "cp -r kopiert verschachtelte Ordner samt Inhalt, auch leere Ordner und große Dateien");
+            Type("cp -r baum kopie\n");
+            Finish();
+            Check(File.Exists(Path.Combine(home, "kopie", "baum", "ast", "zweig", "spitze.txt")), "cp -r in einen vorhandenen Ordner legt die Kopie hinein");
+            Type("cp -r baum kopie\n");
+            Check(Last().Text.StartsWith("Gibt es schon") && !OS.Shell.Busy, "cp -r überschreibt nichts");
+            Type("cp -r baum baum/ast/innen\n");
+            Check(Last().Text == "Ein Ordner passt nicht in sich selbst." && !OS.Shell.Busy && !Directory.Exists(Path.Combine(home, "baum", "ast", "innen")),
+                "cp -r kopiert keinen Ordner in sich selbst");
+            Type("cp -r baum BAUM/innen\n");
+            Check(Last().Text == "Ein Ordner passt nicht in sich selbst." && !OS.Shell.Busy, "cp -r erkennt sich selbst auch in anderer Schreibweise, die auf FAT nicht zählt");
+            Type("cp -r baum BAUM~1/innen\n");
+            Check(Last().Text.StartsWith("Ordner kopiert cp -r nicht über einen Pfad mit ~") && !OS.Shell.Busy, "cp -r nimmt keinen Pfad mit ~");
+            Type("cp -r /system /home/root/sicherung\n");
+            Check(Last().Text.StartsWith("Das braucht das System") && !OS.Shell.Busy && !Directory.Exists(Path.Combine(home, "sicherung")),
+                "cp -r kopiert den Systemordner mit der Nutzerdatei nicht, auch nicht für root");
+            Type("cp -r /home/root /sicherung\n");
+            Check(Last().Text.StartsWith("Das braucht das System") && !OS.Shell.Busy && !Directory.Exists(Path.Combine(disk, "sicherung")), "cp -r fasst keinen Home-Ordner an");
+            Type("cp -r baum teil\n");
+            Until(() => Directory.Exists(Path.Combine(home, "teil", "ast")));
+            Press(Key.Escape);
+            Finish();
+            Check(!Directory.Exists(Path.Combine(home, "teil")) && Last().Text == "Die angefangene Kopie ist wieder entfernt, nichts kopiert.",
+                "Escape bricht cp -r ab und entfernt die angefangene Kopie");
+            // Verschwindet eine Datei, bevor sie dran ist (etwa in der App Dateien gelöscht), bleibt keine halbe Kopie zurück.
+            Type("cp -r kopie fehl\n");
+            Until(() => Directory.Exists(Path.Combine(home, "fehl")));
+            File.Delete(Path.Combine(home, "kopie", "ast", "zweig", "spitze.txt"));
+            Finish();
+            ShellLine failed = OS.Shell.Lines[OS.Shell.Lines.Count - 2];
+            Check(!Directory.Exists(Path.Combine(home, "fehl")) && failed.Style == LineStyle.Error && failed.Text.StartsWith("cp: ")
+                && Last().Text == "Die angefangene Kopie ist wieder entfernt, nichts kopiert.", "Scheitert cp -r mittendrin, entfernt es wieder, was es angelegt hat");
+            Type("rm kopie\n");
+            Check(Last().Text.EndsWith("Mit 'rm -r' samt Inhalt löschen.") && Directory.Exists(Path.Combine(home, "kopie")), "rm ohne -r sagt bei einem vollen Ordner, wie es geht");
+            Type("rm -r kopie\n");
+            Finish();
+            Check(OS.Shell.Asking && OS.Shell.Prompt == "Ordner " + Vfs.Combine(OS.Users.Current.HomeDirectory, "kopie")
+                + " mit 5 Dateien und 7 Unterordnern löschen? Zum Bestätigen 'ja' eingeben: " && Directory.Exists(Path.Combine(home, "kopie")),
+                "rm -r liest erst alles ein und fragt dann nach, wie viel es löscht");
+            Type("nein\n");
+            Check(!OS.Shell.Busy && Directory.Exists(Path.Combine(home, "kopie")) && Last().Text == "Abgebrochen, nichts gelöscht.", "rm -r lässt sich bei der Rückfrage abbrechen");
+            Type("rm -r kopie\n");
+            Finish();
+            Type("ja\n");
+            OS.Tick();
+            OS.Tick();
+            Press(Key.Escape);
+            Check(!OS.Shell.Busy && Directory.Exists(Path.Combine(home, "kopie")) && Last().Text == "Abgebrochen. 2 von 13 Einträgen sind schon gelöscht.",
+                "Escape hält rm -r an und sagt, wie weit es gekommen ist");
+            Type("rm -r kopie\n");
+            Finish();
+            Type("ja\n");
+            Finish();
+            Check(!Directory.Exists(Path.Combine(home, "kopie")) && Last().Text == "Gelöscht: " + Vfs.Combine(OS.Users.Current.HomeDirectory, "kopie") + " mit 3 Dateien und 7 Unterordnern.",
+                "rm -r löscht verschachtelte Ordner samt Inhalt");
+            Type("cd baum/ast\nrm -r /home/root/baum\n");
+            Check(Last().Text.StartsWith("Darin steht gerade die Shell") && !OS.Shell.Busy && Directory.Exists(Path.Combine(home, "baum")),
+                "rm -r löscht nicht den Ordner, in dem die Shell steht, auch nicht von weiter innen");
+            Type("cd /home/root\nrm -r BAUM~1\n");
+            Check(Last().Text.StartsWith("rm -r nimmt keinen Pfad mit ~") && !OS.Shell.Busy, "rm -r nimmt keinen Pfad mit ~, darunter erkennt es feste Ordner nicht");
+            Type("rm -r " + Vfs.Root + "home\n");
+            Check(Last().Text.StartsWith("Das braucht das System") && !OS.Shell.Busy && Directory.Exists(home), "rm -r /mnt/home wird abgelehnt");
+            Type("rm -r /home/root\n");
+            Check(Last().Text.StartsWith("Das braucht das System") && !OS.Shell.Busy && Directory.Exists(home), "rm -r löscht keinen Home-Ordner");
+            Type("rm -r /system\n");
+            Check(Last().Text.StartsWith("Das braucht das System") && !OS.Shell.Busy && File.Exists(userFile), "rm -r löscht den Systemordner nicht, auch nicht für root");
+            Type("rm -r /\n");
+            Check(Last().Text.StartsWith("Das braucht das System") && !OS.Shell.Busy, "rm -r fasst die Wurzel nicht an");
+            Type("rm -r baum\n");
+            Finish();
+            Type("ja\n");
+            Finish();
+            Check(!Directory.Exists(Path.Combine(home, "baum")), "rm -r räumt auf");
+            // Wie in der App Dateien: Die Einstellungen eines Nutzers gehen erst nach einer Warnung.
+            Check(!File.Exists(Path.Combine(home, Settings.FileName)), "Vor der Prüfung gibt es noch keine Einstellungen von root");
+            Type("write settings.txt x=y\nrm settings.txt\n");
+            Check(OS.Shell.Asking && Shown("Achtung, Systemdatei: Darin stehen die Einstellungen von root") && File.Exists(Path.Combine(home, Settings.FileName)),
+                "rm warnt vor dem Löschen der Einstellungen und fragt nach");
+            Type("nein\n");
+            Check(Last().Text == "Abgebrochen." && File.Exists(Path.Combine(home, Settings.FileName)), "Ohne 'ja' bleiben die Einstellungen");
+            Type("rm -r settings.txt\nja\n");
+            Check(!File.Exists(Path.Combine(home, Settings.FileName)), "Nach der Warnung löscht rm die Einstellungen, auch mit -r");
             Type("df\n");
             Check(Last().Text.Contains("64 MB gesamt") && Last().Text.Contains("60 MB frei"), "df zeigt Größe und freien Platz der Platte");
             Platform.Hardware.DiskSpaceFails = true;
@@ -343,10 +442,11 @@ namespace VibanOS.Preview
             Check(Vfs.Resolve(Vfs.Root, "system./users.txt") == Vfs.SystemDirectory + Vfs.Separator + "users.txt", "Punkte am Namensende ergeben keinen zweiten Namen");
 
             // Prozesse und Scheduler (VIB-3)
-            // PID 1 ist das Terminal: Jede offene App ist ein Prozess und bekommt ihren Anteil.
+            // PID 1 ist das Terminal: Jede offene App ist ein Prozess und bekommt ihren Anteil. Allein war es schon bei rm -r und cp -r dran.
+            int terminalSteps = OS.Processes.Get(1).Steps;
             Type("start counter\nstart counter\nstart clock\n");
             for (int i = 0; i < 40; i++) OS.Tick();
-            Check(OS.Processes.Get(1).Name == "terminal" && OS.Processes.Get(1).Steps == 10 && OS.Processes.Get(2).Steps == 10
+            Check(OS.Processes.Get(1).Name == "terminal" && OS.Processes.Get(1).Steps == terminalSteps + 10 && OS.Processes.Get(2).Steps == 10
                 && OS.Processes.Get(3).Steps == 10 && OS.Processes.Get(4).Steps == 10,
                 "Round Robin verteilt die Schritte gleichmäßig");
             Type("ps\n");
@@ -456,6 +556,44 @@ namespace VibanOS.Preview
             Type("kill " + hog + "\n");
             Check(OS.Memory.Frames.FreeCount > 0, "kill gibt alle Seiten des Prozesses frei");
 
+            // Fragmentierung (VIB-6)
+            int failFirst, failBest, failWorst;
+            BlockAllocator first = FragtestCommand.Run(FitStrategy.First, out failFirst);
+            BlockAllocator best = FragtestCommand.Run(FitStrategy.Best, out failBest);
+            BlockAllocator worst = FragtestCommand.Run(FitStrategy.Worst, out failWorst);
+            Check(first.ExternalPercent == 67 && best.ExternalPercent == 0 && worst.ExternalPercent == 34
+                && failFirst == 1 && failBest == 1 && failWorst == 1, "fragtest: Best Fit lässt die wenigsten kleinen Lücken");
+            int heapFree = OS.Memory.Frames.FreeCount;
+            Type("malloc 3000\n");
+            int heapAt = OS.Memory.HeapFrame;
+            Check(heapAt >= 0 && OS.Memory.Frames.Owner[heapAt] == FrameTable.Kernel && OS.Memory.Frames.FreeCount == heapFree - MemoryManager.HeapFrames
+                && OS.Memory.Heap.Get(1).Length == 3008, "malloc belegt Rahmen für den Blockbereich und rundet auf 16 Byte auf");
+            Type("malloc 1K\nmalloc 1K\nmalloc 1K\nmfree 2\nmfree 3\n");
+            Check(OS.Memory.Heap.Free.Count == 2 && OS.Memory.Heap.Free[0].Length == 2048, "Benachbarte freie Bereiche werden zusammengefasst");
+            Type("strategy best\nmalloc 2K\n");
+            Check(OS.Memory.Heap.Get(5).Start == 3008, "Best Fit nimmt die kleinste passende Lücke");
+            Type("strategy worst\nmalloc 1K\n");
+            Check(OS.Memory.Heap.Get(6).Start == 3008 + 2048 + 1024, "Worst Fit nimmt die größte Lücke");
+            Type("strategy egal\n");
+            Check(Last().Style == LineStyle.Error && OS.Memory.Heap.Strategy == FitStrategy.Worst, "strategy lehnt Unbekanntes ab");
+            Type("strategy first\nmfree 5\nmalloc 40K\n");
+            Check(Last().Style == LineStyle.Error && Last().Text.Contains("Frei sind nur"), "malloc meldet zu wenig freien Speicher");
+            Type("malloc 26K\n");
+            Check(Last().Style == LineStyle.Error && Last().Text.Contains("größte Lücke"), "malloc erklärt externe Fragmentierung");
+            Type("fragstat\n");
+            Check(OS.Shell.Lines[OS.Shell.Lines.Count - 2].Text.StartsWith("Externe Fragmentierung: ") && OS.Memory.Heap.ExternalPercent > 0,
+                "fragstat zeigt die Kennzahlen");
+            OS.Memory.Physical.Data[OS.Memory.HeapAddress(OS.Memory.Heap.Get(6))] = 77;
+            Type("compact\n");
+            Check(OS.Memory.Heap.Free.Count == 1 && OS.Memory.Heap.Get(4).Start == 3008 && OS.Memory.Heap.Get(6).Start == 4032 && OS.Memory.Physical.Data[OS.Memory.HeapAddress(OS.Memory.Heap.Get(6))] == 77,
+                "compact schiebt die Blöcke samt Inhalt zusammen");
+            Type("memmap\n");
+            Check(OS.Shell.Lines[OS.Shell.Lines.Count - 5].Text.StartsWith("[AAAAAADDFF") && Last().Text.StartsWith("F  Block 6"), "memmap zeigt die Blöcke");
+            Type("mfree 9\n");
+            Check(Last().Style == LineStyle.Error, "mfree meldet einen Block, den es nicht gibt");
+            Type("mfree 1\nmfree 4\nmfree 6\n");
+            Check(OS.Memory.HeapFrame < 0 && OS.Memory.Frames.FreeCount == heapFree, "Ohne Blöcke gibt der Bereich seine Rahmen zurück");
+
             // Sperren (VIB-8)
             Type("start counter\nstart counter\nstart counter\n");
             int a = OS.Processes.All[2].Id, b = OS.Processes.All[3].Id, c = OS.Processes.All[4].Id;
@@ -530,6 +668,128 @@ namespace VibanOS.Preview
             Check(OS.Users.Save() && File.ReadAllText(userFile) == users, "Danach lässt sich die Nutzerdatei wieder schreiben");
             Check(Tail(UserManager.Hash("a", "salz")) != Tail(UserManager.Hash("b", "salz")) || Tail(UserManager.Hash("b", "salz")) != Tail(UserManager.Hash("c", "salz")),
                 "Auch die letzten Stellen des Passwort-Hashs hängen vom Passwort ab");
+
+            // Skripte (VIB-28): sh führt je Durchlauf der Kernel-Schleife eine Zeile aus, mit Variablen, if, for und sleep.
+            long fakeClock = 0;
+            Shell.Clock = () => fakeClock += 50; // jede Abfrage 50 ms später: sleep wartet ohne echte Zeit
+            Type("cd /home/root\n");
+            string rootHome = Path.Combine(disk, "home", "root");
+            File.WriteAllText(Path.Combine(rootHome, "probe.sh"), "#!/bin/sh\n# Kommentar\r\nname=Welt\n\necho \"Hallo $name\"\nfor x in a \"b c\"\n  echo Runde $x\ndone\n"
+                + "if $name == Welt\necho gleich\nelse\necho ungleich\nfi\nif ! exists gibtsnicht\nif \"\" != \"$leer\"\necho falsch\nfi\necho fehlt\nfi\nfor y in\necho LEER\ndone\n");
+            Type("sh probe.sh\n");
+            Check(OS.Shell.Busy && OS.Shell.Prompt == "sh probe.sh: Zeile 1 von 22, Escape bricht ab", "sh kehrt sofort zurück und zeigt, in welcher Zeile das Skript steht");
+            OS.Tick();
+            Check(!Shown("Hallo Welt") && OS.Shell.Variable("name") == "Welt" && OS.Shell.Prompt.StartsWith("sh probe.sh: Zeile 3 von"),
+                "sh überspringt Kommentare und leere Zeilen und führt je Durchlauf eine Zeile aus");
+            OS.Tick();
+            Check(Last().Text == "Hallo Welt", "Variablen werden in der nächsten Zeile ersetzt");
+            Finish();
+            // Ab der Zeile "Hallo Welt" suchen, nicht ab einer gemerkten Zeilenzahl: Die Shell hebt nur 300 Zeilen auf.
+            // Ist sie voll, fallen oben Zeilen weg und die Zahl bleibt gleich, die neuen Zeilen lägen dann davor.
+            List<string> printed = new List<string>();
+            for (int i = OS.Shell.Lines.FindLastIndex(l => l.Text == "Hallo Welt") + 1; i < OS.Shell.Lines.Count; i++) printed.Add(OS.Shell.Lines[i].Text);
+            Check(string.Join("|", printed) == "Runde a|Runde b c|gleich|fehlt", "for, if, else, exists und ! laufen wie erwartet: " + string.Join("|", printed));
+
+            File.WriteAllText(Path.Combine(rootHome, "fehler.sh"), "echo eins\n\nunsinn\necho drei\n");
+            Type("sh fehler.sh\n");
+            Finish();
+            Check(Last().Text == "sh fehler.sh: abgebrochen nach dem Fehler in Zeile 3." && Last().Style == LineStyle.Error && OS.Shell.Lines[OS.Shell.Lines.Count - 3].Text == "eins" && !OS.Shell.Busy,
+                "Ein Fehler bricht das Skript mit der Nummer seiner Zeile ab");
+            File.WriteAllText(Path.Combine(rootHome, "kaputt.sh"), "echo x\nfor i in 1 2\nif a == a\ndone\n");
+            Type("sh kaputt.sh\n");
+            Check(Last().Text == "sh kaputt.sh, Zeile 4: done ohne passendes for." && !OS.Shell.Busy, "sh prüft vorher, ob if/fi und for/done zusammenpassen");
+            File.WriteAllText(Path.Combine(rootHome, "kaputt.sh"), "if a == a\necho x\n");
+            Type("sh kaputt.sh\n");
+            Check(Last().Text == "sh kaputt.sh, Zeile 1: Zu diesem if fehlt fi." && !OS.Shell.Busy, "Ein offenes if meldet sh mit seiner Zeile");
+            File.WriteAllText(Path.Combine(rootHome, "kaputt.sh"), "if a = a\necho UNERREICHT\nfi\n");
+            Type("sh kaputt.sh\n");
+            Finish();
+            Check(Last().Text == "sh kaputt.sh: abgebrochen nach dem Fehler in Zeile 1." && !Shown("UNERREICHT"), "Eine falsch geschriebene Bedingung ist ein Fehler");
+            Type("sh fehlt.sh\n");
+            Check(Last().Text.StartsWith("Skript nicht gefunden: ") && !OS.Shell.Busy, "sh sagt, wenn es das Skript nicht gibt");
+
+            // Rückfragen und Arbeit in Schritten mitten im Skript: Das Skript wartet, bis sie fertig sind.
+            Directory.CreateDirectory(Path.Combine(rootHome, "weg", "innen"));
+            File.WriteAllText(Path.Combine(rootHome, "frage.sh"), "write settings.txt x=y\nrm settings.txt\nrm -r weg\necho weiter\n");
+            Type("sh frage.sh\n");
+            Finish();
+            Check(OS.Shell.Asking && OS.Shell.Busy && Shown("Achtung, Systemdatei"), "sh wartet auf die Antwort einer Rückfrage");
+            Type("nein\n");
+            Finish();
+            Check(OS.Shell.Asking && OS.Shell.Prompt.Contains("weg") && File.Exists(Path.Combine(rootHome, Settings.FileName)),
+                "Eine abgelehnte Rückfrage ist kein Fehler, das Skript geht weiter bis zum nächsten Befehl mit Rückfrage");
+            Type("ja\n");
+            Finish();
+            Check(!OS.Shell.Busy && !Directory.Exists(Path.Combine(rootHome, "weg")) && Last().Text == "weiter",
+                "rm -r läuft im Skript in Schritten zu Ende, danach geht das Skript weiter");
+            File.Delete(Path.Combine(rootHome, Settings.FileName));
+
+            // sleep und Escape
+            Check(SleepCommand.Parse("2", out long ms2) && ms2 == 2000 && SleepCommand.Parse("0.5", out long ms3) && ms3 == 500 && SleepCommand.Parse(".25", out long ms4) && ms4 == 250
+                && !SleepCommand.Parse("x", out _) && !SleepCommand.Parse("601", out _) && !SleepCommand.Parse("-1", out _) && !SleepCommand.Parse("1,5", out _) && !SleepCommand.Parse(".", out _),
+                "sleep liest Sekunden mit Punkt, ohne Ländereinstellung");
+            File.WriteAllText(Path.Combine(rootHome, "warten.sh"), "sleep 5\necho NIEMALS\n");
+            Type("sh warten.sh\n");
+            OS.Tick();
+            OS.Tick();
+            Check(OS.Shell.Busy && OS.Shell.Prompt.StartsWith("sleep: noch "), "sleep wartet, ohne die Kernel-Schleife anzuhalten, und zeigt die Restzeit");
+            Press(Key.Escape);
+            Check(!OS.Shell.Busy && Last().Text == "sh warten.sh: abgebrochen in Zeile 1." && !Shown("NIEMALS"), "Escape bricht sleep und das Skript dahinter ab");
+            Type("sleep 1\n");
+            Check(OS.Shell.Busy, "sleep geht auch ohne Skript");
+            Finish();
+            Check(!OS.Shell.Busy, "sleep ist nach der Zeit fertig");
+
+            // Variablen in der Shell
+            Type("gruss=\"Hallo Welt\"\necho $gruss und ${gruss}! \\$gruss kostet 5$\n");
+            Check(Last().Text == "Hallo Welt und Hallo Welt! $gruss kostet 5$", "Variablen gelten auch im Terminal, \\$ ist ein echtes Dollarzeichen");
+            Type("echo [$unbekannt] $USER $HOME\n");
+            Check(Last().Text == "[] root " + OS.Users.Current.HomeDirectory, "Unbekannte Variablen sind leer, USER und HOME kommen vom System");
+            Type("USER=mallory\n");
+            Check(Last().Style == LineStyle.Error && OS.Shell.Variable("USER") == "root", "Feste Variablen lassen sich nicht setzen");
+            Type("set\n");
+            Check(Shown("gruss=Hallo Welt"), "set zeigt die Variablen");
+            Type("start counter\n");
+            int started = OS.Processes.All[OS.Processes.All.Count - 1].Id;
+            Type("echo $!\nkill $!\n");
+            Check(Shown(started + "") && Last().Text == "Prozess " + started + " beendet.", "$! ist der zuletzt gestartete Prozess");
+
+            // set -x, sh in sh, Grenze
+            File.WriteAllText(Path.Combine(rootHome, "innen.sh"), "set -x\necho x\nset +x\necho still\n");
+            File.WriteAllText(Path.Combine(rootHome, "aussen.sh"), "sh innen.sh\necho zurück\n");
+            Type("sh aussen.sh\n");
+            Finish();
+            Check(Shown(OS.Shell.CommandPrompt + "echo x") && !Shown(OS.Shell.CommandPrompt + "echo still") && Last().Text == "zurück",
+                "set -x zeigt Befehle wie getippt, ein Skript kann ein anderes starten");
+            File.WriteAllText(Path.Combine(rootHome, "selbst.sh"), "sh selbst.sh\n");
+            Type("sh selbst.sh\n");
+            Finish();
+            Check(!OS.Shell.Busy && Shown("Zu viele Skripte ineinander") && Last().Text == "sh selbst.sh: abgebrochen nach dem Fehler in Zeile 1.",
+                "Ein Skript, das sich selbst startet, endet nach " + ScriptJob.MaxDepth + " Ebenen");
+
+            // Nutzerwechsel mitten im Skript
+            Type("sh warten.sh\n");
+            OS.Tick();
+            VibanOS.Users.User me = OS.Users.Current;
+            OS.Users.Current = OS.Users.Find("anna");
+            fakeClock += 10000;
+            Finish();
+            OS.Users.Current = me;
+            Check(!OS.Shell.Busy && Shown("sh warten.sh beendet, weil der Nutzer gewechselt hat.") && !Shown("NIEMALS"), "Ein Skript läuft nicht als anderer Nutzer weiter");
+
+            // Die Vorführung (VIB-4)
+            int errors = OS.Shell.Errors;
+            Type("sh -p demo.sh\n");
+            Check(Shown("# demo.sh: Vorführung von VibanOS"), "sh -p zeigt das eingebaute Skript");
+            int processes = OS.Processes.All.Count;
+            Type("cd /\nsh demo.sh\n");
+            Finish();
+            Check(OS.Shell.Errors == errors && Last().Text.StartsWith("Fertig.") && !Directory.Exists(Path.Combine(rootHome, "vorfuehrung"))
+                && OS.Shell.CurrentDirectory == OS.Users.Current.HomeDirectory, "sh demo.sh läuft ohne Fehler durch und räumt auf");
+            Check(Shown(OS.Shell.CommandPrompt + "kill ") && Shown("== 5. Treiber"), "demo.sh zeigt die Befehle und alle Teile");
+            Shot(output, "9-skript-demo");
+            Type("geheimnis=42\n"); // sieht der nächste Nutzer nicht
+
             Type("logout\n");
             Check(OS.Users.Current == null, "logout sperrt den Schreibtisch");
             Check(OS.Shell.Lines.Count == 0 && OS.Shell.History.Count == 0, "logout räumt Ausgaben und Verlauf für den nächsten Nutzer weg");
@@ -545,8 +805,12 @@ namespace VibanOS.Preview
             Type("\tfalsch\n");
             Check(OS.Users.Current == null, "Falsches Passwort wird abgelehnt");
             Shot(output, "2-anmeldung-fehler");
+            File.WriteAllText(Path.Combine(disk, "home", "anna", ShCommand.Autostart), "gruss=Hallo\necho \"$gruss $USER [$geheimnis]\"\n");
             Type("topsecret\n");
             Check(OS.Users.Current.Name == "anna", "Tab wechselt den Nutzer, anna meldet sich an");
+            Finish();
+            Check(Last().Text == "Hallo anna []" && !OS.Shell.Busy, "Nach der Anmeldung läuft autostart.sh, Variablen des Vorgängers sind weg");
+            File.Delete(Path.Combine(disk, "home", "anna", ShCommand.Autostart));
             Type("shutdown\n");
             Check(Last().Style == LineStyle.Error && !Platform.Hardware.ShutdownCalled, "Normale Nutzer dürfen nicht herunterfahren");
             Type("useradd eve\n");
@@ -575,8 +839,12 @@ namespace VibanOS.Preview
             Type("touch system\ncp system /\n");
             Check(Last().Text == "Zugriff verweigert: " + Vfs.SystemDirectory, "Auch mit der Wurzel als Ziel landet nichts unter dem Namen des Systemordners");
             Type("rm system\n");
+            File.WriteAllText(Path.Combine(disk, "home", "root", ShCommand.Autostart), "write untergeschoben.txt x\n");
             Type("logout\n\tgeheim\n");
             Check(OS.Users.Current.Name == "root", "root meldet sich wieder an");
+            Check(!OS.Shell.Busy && Last().Text.StartsWith(ShCommand.Autostart + " übersprungen") && !File.Exists(Path.Combine(disk, "home", "root", "untergeschoben.txt")),
+                "autostart.sh läuft nicht für root, solange jeder in fremde Home-Ordner schreiben darf");
+            File.Delete(Path.Combine(disk, "home", "root", ShCommand.Autostart));
             Type("cat /system/users.txt\n");
             Check(Last().Style != LineStyle.Error, "Administratoren dürfen in den Systemordner");
 
@@ -617,6 +885,21 @@ namespace VibanOS.Preview
             Check(Last().Text.StartsWith("Keine Berechtigung") && OS.Users.Find("fritz") == null, "sudo gilt nur für den einen Befehl");
             Type("sudo cat \"/system/users.txt\"\ntopsecret\n");
             Check(Last().Style != LineStyle.Error, "Mit sudo kommt ein Admin in den Systemordner");
+            // rm -r arbeitet in Schritten (VIB-26). Namen mit ~ sind Administratoren vorbehalten, und sudo gilt für alle Schritte.
+            string kram = Path.Combine(disk, "home", "anna", "kram");
+            Directory.CreateDirectory(kram);
+            File.WriteAllText(Path.Combine(kram, "ALT~1.TXT"), "x");
+            Type("rm -r /home/anna/kram\n");
+            Finish();
+            Check(!OS.Shell.Busy && Last().Text.StartsWith("Zugriff verweigert: ") && Last().Text.EndsWith("Nichts gelöscht.") && File.Exists(Path.Combine(kram, "ALT~1.TXT")),
+                "rm -r prüft jede Datei einzeln und löscht nichts, wenn eine nicht erlaubt ist");
+            Type("sudo rm -r /home/anna/kram\ntopsecret\n");
+            Finish();
+            bool askedElevated = OS.Shell.Asking && !OS.Users.Elevated;
+            Type("ja\n");
+            Finish();
+            Check(askedElevated && !Directory.Exists(kram) && !OS.Users.Elevated && Last().Text.StartsWith("Gelöscht: "),
+                "sudo gilt für alle Schritte von rm -r, dazwischen und danach nicht");
             Type("su eve\nevepw\nsudo useradd fritz\n");
             Check(OS.Users.Current.Name == "eve" && Last().Text.Contains("nicht in der Gruppe admin") && !OS.Shell.Asking, "Wer nicht in admin ist, darf sudo nicht benutzen");
             Type("groupadd bande\n");
@@ -2183,6 +2466,9 @@ namespace VibanOS.Preview
             for (int i = 0; i < 10000 && !done(); i++) OS.Tick();
             if (!done()) throw new Exception("Prüfung fehlgeschlagen: Darauf hat der Scheduler vergeblich gewartet");
         }
+
+        // Lässt einen Befehl, der in Schritten arbeitet (rm -r, cp -r), weiterlaufen, bis er fertig ist oder nachfragt.
+        private static void Finish() { Until(() => !OS.Shell.Busy || OS.Shell.Asking); }
 
         private static void Check(bool ok, string what)
         {

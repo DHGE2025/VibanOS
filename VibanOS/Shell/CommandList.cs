@@ -48,6 +48,15 @@ namespace VibanOS.Cli
             shell.Register(new FreeCommand());
             shell.Register(new TranslateCommand());
 
+            // Fragmentierung (VIB-6)
+            shell.Register(new MallocCommand());
+            shell.Register(new MfreeCommand());
+            shell.Register(new MemmapCommand());
+            shell.Register(new StrategyCommand());
+            shell.Register(new FragstatCommand());
+            shell.Register(new CompactCommand());
+            shell.Register(new FragtestCommand());
+
             // Speicherschutz (VIB-7)
             shell.Register(new ProtectCommand());
             shell.Register(new PeekCommand());
@@ -79,6 +88,11 @@ namespace VibanOS.Cli
             shell.Register(new SendCommand());
             shell.Register(new SyscallsCommand());
             shell.Register(new InterruptsCommand());
+
+            // Skripte (VIB-28)
+            shell.Register(new ShCommand());
+            shell.Register(new SleepCommand());
+            shell.Register(new SetCommand());
         }
     }
 }
