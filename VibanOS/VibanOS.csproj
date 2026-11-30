@@ -7,6 +7,7 @@
         <RootNamespace>VibanOS</RootNamespace>
         <!-- 'cosmos build' liest diese Zeile und baut damit auch auf ARM-Rechnern für x64, passend zu 'cosmos run'. -->
         <CosmosTargetArch>x64</CosmosTargetArch>
+        <CCCompilerFlags>-O2 -fno-stack-protector -nostdinc -fno-builtin -Wno-macro-redefined</CCCompilerFlags>
         <!-- Derselbe Code baut auch ohne COSMOS (tools/Preview), deshalb gelten die Voreinstellungen von normalem C#. -->
         <ImplicitUsings>disable</ImplicitUsings>
         <Nullable>disable</Nullable>
