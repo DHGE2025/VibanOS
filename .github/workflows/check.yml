@@ -90,6 +90,19 @@ jobs:
           dotnet tool update -g Cosmos.Tools --version 3.0.99
           dotnet tool update -g Cosmos.Patcher --version 3.0.99
           echo "$HOME/.dotnet/tools" >> "$GITHUB_PATH"
+      # COSMOS bricht schon bei Warnungen von clang ab. clang 14 (Debian 12) warnt in seinem eigenen stdint.h,
+      # clang 18 nicht. Deshalb das neueste clang-NN nehmen und COSMOS über CCPath darauf zeigen lassen.
+      - name: clang wählen
+        run: |
+          cc=$(ls /usr/bin/clang-[0-9]* 2>/dev/null | grep -E 'clang-[0-9]+$' | sort -t- -k2 -n | tail -1)
+          cc=${cc:-$(command -v clang)}
+          major=$("$cc" -dumpversion | cut -d. -f1)
+          echo "clang: $cc (Version $major)"
+          if [ "$major" -lt 18 ]; then
+            echo "::error::clang $major ist zu alt, mit clang 18 läuft der Bau. Auf Debian 12 als root: wget https://apt.llvm.org/llvm.sh && bash llvm.sh 18"
+            exit 1
+          fi
+          echo "CCPath=$cc" >> "$GITHUB_ENV"
       # Kein "cosmos install": Das fragt nach und bricht ohne Eingabe ab. Zum Bauen reichen die beiden Werkzeuge, xorriso (ISO-Abbild), lld (Linker) und clang (übersetzt die Assembler-Dateien von COSMOS).
       - name: cosmos build
         working-directory: VibanOS
