@@ -81,7 +81,8 @@ namespace VibanOS.Cli.Commands
             long ticks = OS.Interrupts.TimerTicks;
             long seconds = ticks * InterruptManager.TimerPeriodMs / 1000;
             shell.WriteLine("Läuft seit " + seconds / 3600 + ":" + Text.Two((int)(seconds / 60 % 60)) + ":" + Text.Two((int)(seconds % 60))
-                + ", " + ticks + " Timer-Interrupts je " + InterruptManager.TimerPeriodMs + " ms.");
+                + ", " + ticks + " Ticks je " + InterruptManager.TimerPeriodMs + " ms, davon " + System.Math.Max(0, ticks - OS.Interrupts.TimerInterrupts)
+                + " für verschluckte Timer-Interrupts nachgezählt.");
         }
     }
 

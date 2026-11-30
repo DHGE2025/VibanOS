@@ -1,4 +1,6 @@
+using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using VibanOS.Platform;
 
 namespace VibanOS.Interrupts
@@ -35,8 +37,12 @@ namespace VibanOS.Interrupts
 
         public readonly List<InterruptEntry> Entries = new List<InterruptEntry>();
 
+        /// <summary>Zeitstempelzähler der CPU in Millisekunden, 0 ohne ihn. Der Selbsttest stellt die Uhr selbst.</summary>
+        public static Func<long> Clock = Timestamp;
+
         private readonly InterruptEntry timer;
         private bool timerRunning;
+        private long ticks, startedAt;
 
         public InterruptManager()
         {
@@ -52,18 +58,36 @@ namespace VibanOS.Interrupts
         /// <summary>true: Der Timer-Interrupt läuft, TimerTicks zählt echte Zeit.</summary>
         public bool TimerRunning { get { return timerRunning; } }
 
-        /// <summary>Timer-Interrupts seit dem Start, je TimerPeriodMs.</summary>
-        public long TimerTicks { get { return timer.Count; } }
+        /// <summary>Ticks seit dem Start, je TimerPeriodMs, mit nachgezählten verschluckten Interrupts (siehe OnTimer).</summary>
+        public long TimerTicks { get { return ticks; } }
+
+        /// <summary>Timer-Interrupts, die wirklich kamen.</summary>
+        public long TimerInterrupts { get { return timer.Count; } }
 
         /// <summary>Meldet den Timer-Interrupt bei COSMOS an. Ohne ihn zählt OS.Tick den Timer wie bisher je Durchlauf.</summary>
         public void StartTimer()
         {
+            startedAt = Clock();
             timerRunning = Hardware.StartTimer(OnTimer, TimerPeriodMs);
             if (timerRunning) timer.Source = "Timer-Interrupt, alle " + TimerPeriodMs + " ms";
         }
 
-        // Läuft im Interrupt: nur zählen. Keine Ausgabe, kein new, keine Liste anfassen, sonst stürzt COSMOS ab.
-        private void OnTimer() { timer.Count++; }
+        // Läuft im Interrupt: nur rechnen. Keine Ausgabe, kein new, keine Liste anfassen, sonst stürzt COSMOS ab.
+        // Kommt der Gast nicht nach, verschluckt QEMU Timer-Interrupts (auf dem Mac rund jeden fünften), und eine Uhr aus
+        // gezählten Interrupts ginge nach. Wie Linux früher zählt der Handler die verpassten Ticks deshalb am
+        // Zeitstempelzähler der CPU nach. Jeder Interrupt bringt mindestens einen Tick.
+        private void OnTimer()
+        {
+            timer.Count++;
+            long due = (Clock() - startedAt) / TimerPeriodMs;
+            ticks = due > ticks ? due : ticks + 1;
+        }
+
+        private static long Timestamp()
+        {
+            long f = Stopwatch.Frequency, t = Stopwatch.GetTimestamp();
+            return f > 0 ? t / f * 1000 + t % f * 1000 / f : 0;
+        }
 
         private InterruptEntry Find(int number)
         {

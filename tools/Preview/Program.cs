@@ -181,6 +181,9 @@ namespace VibanOS.Preview
             Directory.SetCurrentDirectory(temp);
             Vfs.Init("mnt/");
             Fonts.Load();
+            // Die Uhr, an der der Timer verschluckte Interrupts nachzählt, steht still, bis eine Prüfung sie stellt (VIB-14).
+            timerClock = BootClock;
+            InterruptManager.Clock = () => timerClock;
             OS.Boot();
             screen = new Surface(T.Size.ScreenWidth, T.Size.ScreenHeight);
             desktop = new Desktop(T.Size.ScreenWidth, T.Size.ScreenHeight);
@@ -2243,19 +2246,31 @@ namespace VibanOS.Preview
             foreach (Process p in OS.Processes.All) p.Stopped = false;
         }
 
+        private const long BootClock = 5000; // Stand der Uhr beim Start, nicht 0: Der Timer muss von dort an rechnen
+        private static long timerClock;
+
         // Interrupts (VIB-14): echter Timer, uptime, sleep, Signale, Zeitscheiben.
         private static void Interrupts()
         {
-            long start = OS.Interrupts.TimerTicks;
+            long start = OS.Interrupts.TimerTicks, came = OS.Interrupts.TimerInterrupts;
             for (int i = 0; i < 20; i++) OS.Tick();
-            bool still = OS.Interrupts.TimerTicks == start;
+            bool still = OS.Interrupts.TimerTicks == start && OS.Interrupts.TimerInterrupts == came;
             Platform.Hardware.FireTimer(5);
             Check(OS.Interrupts.TimerRunning && still && OS.Interrupts.TimerTicks == start + 5, "Den Timer zählt der Interrupt, nicht die Kernel-Schleife");
             OS.Shell.Execute("interrupts");
-            Check(Shown("IRQ0  Timer     " + Text.Pad(OS.Interrupts.TimerTicks.ToString(), 10) + "Timer-Interrupt, alle 10 ms"), "interrupts zeigt Zähler und Quelle");
+            Check(Shown("IRQ0  Timer     " + Text.Pad(OS.Interrupts.TimerInterrupts.ToString(), 10) + "Timer-Interrupt, alle 10 ms"), "interrupts zeigt Zähler und Quelle");
             Platform.Hardware.FireTimer((int)(372300 - OS.Interrupts.TimerTicks));
             OS.Shell.Execute("uptime");
-            Check(Last().Text == "Läuft seit 1:02:03, 372300 Timer-Interrupts je 10 ms.", "uptime rechnet die Timer-Interrupts in Stunden, Minuten und Sekunden um");
+            Check(Last().Text == "Läuft seit 1:02:03, 372300 Ticks je 10 ms, davon 0 für verschluckte Timer-Interrupts nachgezählt.",
+                "uptime rechnet die Ticks in Stunden, Minuten und Sekunden um");
+            // QEMU verschluckt Interrupts, wenn der Gast nicht nachkommt: Eine Sekunde lang kam keiner, dann einer.
+            long fired = OS.Interrupts.TimerInterrupts;
+            timerClock = BootClock + (OS.Interrupts.TimerTicks + 100) * InterruptManager.TimerPeriodMs;
+            Platform.Hardware.FireTimer(1);
+            OS.Shell.Execute("uptime");
+            Check(OS.Interrupts.TimerInterrupts == fired + 1
+                && Last().Text == "Läuft seit 1:02:04, 372400 Ticks je 10 ms, davon 99 für verschluckte Timer-Interrupts nachgezählt.",
+                "Verschluckte Timer-Interrupts zählt der Handler an der Uhr der CPU nach, uptime geht nicht nach");
 
             // sleep wartet auf den Timer, nicht auf Durchläufe der Kernel-Schleife.
             OS.Shell.Execute("sleep 25");
