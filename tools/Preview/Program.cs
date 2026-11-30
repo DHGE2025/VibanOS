@@ -2355,6 +2355,14 @@ namespace VibanOS.Preview
             OS.Shell.Execute("banker off");
             Check(!OS.Locks.Banker && y.State == ProcessState.Ready && OS.Locks.Request(y.Id, "datei", 1), "banker off weckt, wer nur wegen Banker wartete");
             Check(!OS.Locks.Request(y.Id, "drucker", 1) && y.State == ProcessState.Blocked, "Ohne Banker wartet, wer ein belegtes Betriebsmittel will");
+            // Der Zustand ist jetzt unsicher, aber nicht durch einen neuen Prozess: Dessen Anmeldung lehnt Banker nicht ab.
+            OS.Locks.Banker = true;
+            Script z = Spawn(p => { while (true) p.Pause(); });
+            string late = "";
+            try { OS.Locks.Claim(z.Id, "drucker", 1); } catch (InvalidOperationException e) { late = e.Message; }
+            OS.Locks.Banker = false;
+            OS.Processes.Kill(z.Id);
+            Check(late == "" && !OS.Locks.Request(y.Id, "drucker", 1), "Banker lehnt keine Anmeldung ab, wenn der Zustand schon vorher unsicher war");
             OS.Locks.Release(x.Id, "drucker", 1);
             Check(y.State == ProcessState.Ready && OS.Locks.Request(y.Id, "drucker", 1), "Wer ein Betriebsmittel zurückgibt, weckt die Wartenden");
             OS.Shell.Execute("banker vielleicht");

@@ -184,8 +184,10 @@ namespace VibanOS.Sync
             if (max > r.Total) throw new ArgumentException(name + " hat nur " + r.Total + " Einheiten.");
             Share s = r.Of(pid, true);
             int old = s.Claim;
+            // Abgelehnt wird nur, was den Zustand erst unsicher macht. War er es schon (ohne Banker verteilt), wartet der Prozess nur.
+            bool wasSafe = !banker || max <= old || Stuck(true).Count == 0;
             s.Claim = max;
-            if (banker && max > old && Stuck(true).Count > 0)
+            if (banker && max > old && wasSafe && Stuck(true).Count > 0)
             {
                 s.Claim = old;
                 throw new InvalidOperationException(name + ": Höchstbedarf " + max + " machte den Zustand unsicher.");
