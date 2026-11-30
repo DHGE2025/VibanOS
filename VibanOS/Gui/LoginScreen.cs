@@ -21,6 +21,19 @@ namespace VibanOS.Gui
     public class LoginScreen
     {
         private const int FieldWidth = 240;
+
+        // Derselbe Passwortdialog kann einen Nutzer anmelden oder seine laufende Sitzung entsperren.
+        internal User SessionUser { get; private set; }
+
+        internal void SetSessionUser(User user)
+        {
+            SessionUser = user;
+            mode = Mode.Password;
+            password = error = "";
+            tries = 0;
+            lockedUntil = DateTime.MinValue;
+            Appear();
+        }
         private const int MaxTries = 3;
         private const int LockSeconds = 5;
 
@@ -156,6 +169,7 @@ namespace VibanOS.Gui
         {
             get
             {
+                if (SessionUser != null) return SessionUser;
                 if (userIndex >= OS.Users.All.Count) userIndex = 0;
                 return OS.Users.All[userIndex];
             }
@@ -163,7 +177,7 @@ namespace VibanOS.Gui
 
         public void OnKey(Key key, char c)
         {
-            if (DateTime.Now < lockedUntil) return;
+            if (DateTime.Now < lockedUntil || (SessionUser != null && key == Key.Tab)) return;
             Solid();
             if (mode == Mode.Picker) PickerKey(key);
             else if (mode == Mode.Create) CreateKey(key, c);
@@ -173,7 +187,7 @@ namespace VibanOS.Gui
         /// <summary>Klick mit der Maus. Das Nutzerbild öffnet die Nutzerwahl, dort wählt ein Klick einen Nutzer oder das Plus.</summary>
         public void OnClick(int x, int y)
         {
-            if (DateTime.Now < lockedUntil) return;
+            if (SessionUser != null || DateTime.Now < lockedUntil) return;
             if (mode == Mode.Picker)
             {
                 int i = TileUnder(x, y);
@@ -200,7 +214,7 @@ namespace VibanOS.Gui
         // Das große Bild nimmt nur Klicks an, wenn es eine Nutzerwahl gibt (nicht beim Anlegen, nicht ohne Nutzerdatei).
         private bool OverAvatar(int x, int y)
         {
-            if (mode != Mode.Password || OS.Users.LoadError != null) return false;
+            if (SessionUser != null || mode != Mode.Password || OS.Users.LoadError != null) return false;
             int ax = width / 2 - T.Size.Avatar / 2, ay = AvatarY;
             return x >= ax && x < ax + T.Size.Avatar && y >= ay && y < ay + T.Size.Avatar;
         }
@@ -254,6 +268,15 @@ namespace VibanOS.Gui
             else if (key == Key.Enter)
             {
                 if (password == "") return;
+                if (SessionUser != null)
+                {
+                    // Prüfen, ohne Login und Autostart für diese Sitzung erneut auszuführen.
+                    bool correct = users.Current == user && users.CheckPassword(user, password);
+                    password = "";
+                    if (correct) SetSessionUser(null);
+                    else Failed("Falsches Passwort");
+                    return;
+                }
                 if (users.NeedsSetup && user.Name == UserManager.Root)
                 {
                     // Das neue Passwort zweimal eintippen: Ein Tippfehler würde root sonst für immer aussperren.
@@ -468,8 +491,9 @@ namespace VibanOS.Gui
 
             // Uhr oben, wie auf einem Sperrbildschirm
             int ty = T.Size.MenuBar + T.Space.XXL;
-            s.DrawTextCentered(Fonts.Strong, Text.Date(now), cx, ty, T.Color.TextSecondary);
-            s.DrawTextCentered(Fonts.Display, Text.Time(now), cx, ty + Fonts.Strong.LineHeight + T.Space.XS, T.Color.TextPrimary);
+            Font dateFont = SessionUser == null ? Fonts.Strong : Fonts.Display;
+            s.DrawTextCentered(dateFont, Text.Date(now), cx, ty, T.Color.TextSecondary);
+            s.DrawTextCentered(Fonts.Display, Text.Time(now), cx, ty + dateFont.LineHeight + T.Space.XS, T.Color.TextPrimary);
 
             // open: 0 = nur die Anmeldung, 1 = nur die Nutzerwahl. Dazwischen wandern die Bilder zwischen großer Stelle
             // und ihrem Feld, und die Anmeldung blendet in der ersten Hälfte aus (beim Schließen in der zweiten ein).
@@ -492,7 +516,7 @@ namespace VibanOS.Gui
             UserManager users = OS.Users;
             User user = Selected;
             bool creating = mode == Mode.Create;
-            bool setup = !creating && users.NeedsSetup && user.Name == UserManager.Root;
+            bool setup = SessionUser == null && !creating && users.NeedsSetup && user.Name == UserManager.Root;
             int cx = s.Width / 2;
 
             // Avatar mit Anfangsbuchstabe (beim Anlegen ein Plus, bis der Name dasteht), Name, Eingabefeld
@@ -549,6 +573,7 @@ namespace VibanOS.Gui
 
             string hint;
             if (creating) hint = step == Step.Name ? "Kleinbuchstaben, Ziffern, - und _ · Esc bricht ab" : "Esc bricht ab";
+            else if (SessionUser != null) hint = "Sitzung gesperrt";
             else if (setup) hint = "Erster Start: Das Passwort gilt für den Administrator root.";
             else hint = "Klick auf das Bild wechselt den Nutzer";
             if (users.LoadError != null)

@@ -100,6 +100,7 @@ namespace VibanOS.Design
             public const int DockIcon = 48;
             public const int DockIndicator = 4;
             public const int Field = 30;        // Höhe von Eingabefeldern und Knöpfen
+            public const int SaverOptionWidth = 48; // Felder der Auswahl für den Bildschirmschoner
             public const int Caret = 2;         // Breite der Einfügemarke im Eingabefeld
             public const int Row = 24;          // Zeilenhöhe in Listen
             public const int Avatar = 88;

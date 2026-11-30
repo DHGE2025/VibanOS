@@ -5,7 +5,7 @@ using T = VibanOS.Design.Tokens;
 namespace VibanOS.Gui
 {
     /// <summary>Sondertasten, unabhängig von COSMOS. Kernel.cs übersetzt die Tastatur hierher.</summary>
-    public enum Key { None, Enter, Backspace, Up, Down, Tab, PageUp, PageDown, Left, Right, Escape, Delete, F2 }
+    public enum Key { None, Enter, Backspace, Up, Down, Tab, PageUp, PageDown, Left, Right, Escape, Delete, F2, F8 }
 
     /// <summary>
     /// Basisklasse aller Fenster: Rahmen, Titelleiste, Schatten und die drei Fensterknöpfe.

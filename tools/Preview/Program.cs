@@ -2060,6 +2060,7 @@ namespace VibanOS.Preview
             Network();
             Deadlocks(); // am Ende, damit die Prozessnummern in den Bildern davor gleich bleiben
 
+            SessionLockChecks(output);
             Directory.SetCurrentDirectory(output);
             // Aufräumen kippt den bestandenen Test nicht: Unter Windows lässt sich ein Ordner nicht löschen, solange ein
             // anderes Programm (Virenscanner) darin noch eine Datei offen hält.
@@ -3620,6 +3621,100 @@ namespace VibanOS.Preview
             s.FillRoundRect(cx, ty, 110, T.Size.Field, T.Radius.S, T.Color.Accent);
             s.DrawTextCentered(Fonts.Strong, "Knopf", cx + 55, ty + (T.Size.Field - Fonts.Strong.LineHeight) / 2, T.Color.TextOnAccent);
             SavePng(s, Path.Combine(dir, "designsheet.png"));
+        }
+
+        private static void SessionLockChecks(string output)
+        {
+            User user = OS.Users.Current;
+            string oldDirectory = OS.Shell.CurrentDirectory;
+            string file = Vfs.Combine(user.HomeDirectory, Settings.FileName);
+            string savedSettings = File.ReadAllText(file);
+            desktop.Open(Icons.Settings);
+            Settle();
+            SettingsWindow settings = (SettingsWindow)desktop.Active;
+            ClickAt(settings.CenterOf(1)); // Erscheinungsbild
+            ClickAt(settings.CenterOf(SettingsWindow.PickSaver + 1));
+            Check(Settings.SaverMinutes == 1 && File.ReadAllText(file).Contains("bildschirmschoner=1"),
+                "Die Einstellung ist nach einem Klick im eigenen Home-Ordner gespeichert");
+            Shot(output, "bildschirmschoner-einstellungen");
+
+            Settings.GermanKeyboard = false;
+            Settings.ApplyKeyboard();
+            desktop.Open(Icons.Terminal);
+            Settle();
+            Window terminal = desktop.Active;
+            terminal.X = T.Space.XXL;
+            terminal.Y = T.Size.MenuBar + T.Space.XL;
+            OS.Shell.CurrentDirectory = user.HomeDirectory;
+            Type("clear\necho sichtbare Sitzung\necho bleibt");
+            Draw();
+            int x = terminal.X + T.Space.L, y = terminal.Y + T.Size.TitleBar + T.Space.L;
+            int sample = y * screen.Width + x;
+            int terminalPixel = screen.Pixels[sample];
+            int history = OS.Shell.History.Count;
+
+            Press(Key.F8);
+            Shot(output, "sperrbildschirm");
+            Check(desktop.SessionLocked && OS.Users.Current == user && Platform.Hardware.GermanKeyboard,
+                "F8 sperrt die laufende Sitzung und schaltet die Tastatur für das Passwort auf Deutsch");
+            Surface background = new Surface(screen.Width, screen.Height);
+            Wallpaper.Render(background);
+            background.FillRect(0, 0, background.Width, background.Height, T.Color.Scrim);
+            Check(screen.Pixels[sample] == background.Pixels[sample] && screen.Pixels[sample] != terminalPixel,
+                "Wo vorher ein Fenster sichtbar war, zeigt die Sperre nur den abgedunkelten Hintergrund");
+            Click(ControlX(terminal, Window.CloseButton), terminal.Y + T.Size.TitleBar / 2);
+            Type("\ttopsecret\n");
+            Check(desktop.SessionLocked && desktop.Active == terminal && OS.Shell.History.Count == history,
+                "Klicks und Tasten erreichen weder Fenster noch Shell, Tab wechselt den Nutzer nicht");
+            Type("falsch\n");
+            Type("geheim\n");
+            Check(!desktop.SessionLocked && !Platform.Hardware.GermanKeyboard,
+                "Zwei falsche Versuche erlauben anschließend noch das richtige Passwort und stellen die Belegung zurück");
+            Type("\n");
+            Check(Last().Text == "bleibt" && Shown("sichtbare Sitzung") && desktop.Active == terminal &&
+                terminal.X == T.Space.XXL && OS.Shell.CurrentDirectory == user.HomeDirectory && OS.Users.Current == user,
+                "Fenster, Position, Inhalt, Eingabe und Arbeitsordner bleiben erhalten");
+
+            Click(T.Space.L + T.Space.XS, T.Size.MenuBar / 2);
+            Shot(output, "sperrmenue");
+            Click(T.Space.L + T.Space.XL, T.Size.MenuBar + T.Space.XS + T.Size.Field / 2);
+            Check(desktop.SessionLocked, "Das V-Menü sperrt die Sitzung");
+            Type("falsch\nfalsch\nfalsch\ngeheim\n");
+            Check(desktop.SessionLocked, "Nach drei Fehlversuchen bleibt selbst das richtige Passwort fünf Sekunden gesperrt");
+            System.Threading.Thread.Sleep(5200);
+            Draw();
+            Type("geheim\n");
+            Check(!desktop.SessionLocked && desktop.Active == terminal, "Nach Ende der Sperrfrist lässt sich die Sitzung entsperren");
+
+            // Vorschau und Kernel verwenden denselben Inaktivitätstimer. Hier läuft nur die Testuhr weiter.
+            desktop.OnMouse(x, y, false);
+            animTime += 59000;
+            Draw();
+            Check(!desktop.SessionLocked, "Vor Ablauf einer Minute bleibt der Bildschirm frei");
+            desktop.OnMouse(x + 1, y, false);
+            animTime += 59000;
+            Draw();
+            Check(!desktop.SessionLocked, "Eine Mausbewegung startet die Wartezeit neu");
+            animTime += 1001;
+            Draw();
+            Check(desktop.SessionLocked && screen.Pixels[sample] == unchecked((int)T.Color.Shadow),
+                "Nach einer Minute ohne Eingabe schaltet der Bildschirmschoner schwarz und sperrt die Sitzung");
+            Type("x");
+            Settle();
+            Check(desktop.SessionLocked && screen.Pixels[sample] == background.Pixels[sample],
+                "Eine Taste weckt nur den Sperrbildschirm");
+            Type("geheim\n");
+            Check(!desktop.SessionLocked && desktop.Active == terminal, "Das richtige Passwort entsperrt nach der Inaktivität");
+
+            Settings.SaverMinutes = Settings.DefaultSaverMinutes;
+            Settings.Load(user);
+            Check(Settings.SaverMinutes == 1, "Erneutes Laden übernimmt die gespeicherte Wartezeit");
+            File.WriteAllText(file, savedSettings + "bildschirmschoner=-1\n");
+            Settings.Load(user);
+            Check(Settings.SaverMinutes == Settings.DefaultSaverMinutes, "Ungültige Wartezeiten fallen auf die Voreinstellung zurück");
+            File.WriteAllText(file, savedSettings);
+            Settings.Load(user);
+            OS.Shell.CurrentDirectory = oldDirectory;
         }
 
         private static int Heading(Surface s, string text, int x, int y)
