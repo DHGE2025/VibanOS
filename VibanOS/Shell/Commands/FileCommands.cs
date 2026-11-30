@@ -129,7 +129,8 @@ namespace VibanOS.Cli.Commands
             string path = Target(args, shell, Access.Read);
             if (path == null) return;
             if (!File.Exists(path)) { shell.Error("Datei nicht gefunden: " + path); return; }
-            shell.WriteLine(File.ReadAllText(path));
+            string text = File.ReadAllText(path);
+            if (text != "") shell.WriteLine(text); // Eine leere Datei hat keine Zeile, wie bei <.
         }
     }
 

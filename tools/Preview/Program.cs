@@ -2315,6 +2315,12 @@ namespace VibanOS.Preview
             OS.Shell.Clear();
             OS.Shell.Execute("cat fehlt.txt > leer.txt");
             Check(OS.Shell.Lines.Count == 1 && Last().Style == LineStyle.Error && File.ReadAllText(Vfs.Combine(folder, "leer.txt")) == "", "Fehler gehen ins Terminal, nicht in die Datei");
+            OS.Shell.Clear();
+            OS.Shell.Execute("cat leer.txt | wc");
+            string empty = Output();
+            OS.Shell.Clear();
+            OS.Shell.Execute("wc < leer.txt");
+            Check(empty == Output() && empty.StartsWith("0 Zeilen"), "Eine leere Datei hat auch in der Pipe keine Zeile");
             OS.Shell.Execute("grep x");
             Check(Last().Style == LineStyle.Error && Last().Text.Contains("liest aus einer Pipe"), "Ein Filter ohne Eingabe sagt, wie es geht");
             OS.Shell.Execute("echo a|b");
