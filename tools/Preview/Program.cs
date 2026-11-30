@@ -4046,6 +4046,19 @@ namespace VibanOS.Preview
             Play(500);
             Check(desktop.Pilot == null && desktop.Active.Y + desktop.Active.Height == dockY - T.Space.S, "Escape beendet die Vorführung, angedockte Fenster reichen wieder bis zum Dock");
 
+            // Ein Befehl, während ein anderes Fenster vorn ist: Der Autopilot klickt erst die Titelleiste des Terminals an. Ist
+            // sie ganz verdeckt (Aktivität vergrößert), holt er es über das Dock.
+            Autopilot focus = Autopilot.Parse("schritt Fokus\nklick dock aktivitaet\nbefehl echo fokus\nklick titel aktivitaet\nklick zoomen aktivitaet\n"
+                + "warte 0.5\nbefehl echo dock\nklick dock aktivitaet\nklick zoomen aktivitaet\nwarte 0.5\nbefehl clear", out error);
+            Autopilot.Request(focus);
+            Play(100);
+            for (int i = 0; i < 300 && desktop.Pilot == focus && !focus.Waiting; i++) Play(50);
+            Check(OS.Shell.History.Contains("echo fokus"), "Ein Befehl holt erst das Terminal nach vorn, auch wenn ein anderes Fenster aktiv ist");
+            Check(OS.Shell.History.Contains("echo dock") && focus.Missed == 0 && focus.Waiting && desktop.Active is TerminalWindow,
+                "Ist das Terminal ganz verdeckt, holt der Autopilot es über das Dock");
+            Press(Key.Escape);
+            Play(500);
+
             // Der ganze eingebaute Ablauf in Echtzeit, die Leertaste immer, wenn ein Schritt fertig ist.
             OS.Shell.Clear();
             Type("vorfuehrung\n");
