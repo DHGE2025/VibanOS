@@ -648,10 +648,11 @@ namespace VibanOS.Preview
                 "sh überspringt Kommentare und leere Zeilen und führt je Durchlauf eine Zeile aus");
             OS.Tick();
             Check(Last().Text == "Hallo Welt", "Variablen werden in der nächsten Zeile ersetzt");
-            int linesBefore = OS.Shell.Lines.Count;
             Finish();
+            // Ab der Zeile "Hallo Welt" suchen, nicht ab einer gemerkten Zeilenzahl: Die Shell hebt nur 300 Zeilen auf.
+            // Ist sie voll, fallen oben Zeilen weg und die Zahl bleibt gleich, die neuen Zeilen lägen dann davor.
             List<string> printed = new List<string>();
-            for (int i = linesBefore; i < OS.Shell.Lines.Count; i++) printed.Add(OS.Shell.Lines[i].Text);
+            for (int i = OS.Shell.Lines.FindLastIndex(l => l.Text == "Hallo Welt") + 1; i < OS.Shell.Lines.Count; i++) printed.Add(OS.Shell.Lines[i].Text);
             Check(string.Join("|", printed) == "Runde a|Runde b c|gleich|fehlt", "for, if, else, exists und ! laufen wie erwartet: " + string.Join("|", printed));
 
             File.WriteAllText(Path.Combine(rootHome, "fehler.sh"), "echo eins\n\nunsinn\necho drei\n");
