@@ -45,6 +45,7 @@ namespace VibanOS.Core
             Locks.Resources.Add(new Resource("datei", 1));
             Users = new UserManager();
             Users.Load();
+            FileModes.Load();
             SyscallTable.RegisterDefaults();
             Shell = new Shell();
             CommandList.RegisterAll(Shell);

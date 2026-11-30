@@ -6,7 +6,11 @@ using VibanOS.Users;
 
 namespace VibanOS.FileSystem
 {
-    public enum Access { Read, Write, Execute }
+    /// <summary>
+    /// Was ein Zugriff vorhat. Write: anlegen, löschen, umbenennen, braucht w am Ordner. Modify: den Inhalt einer bestehenden
+    /// Datei ändern, braucht wie unter Unix nur w an der Datei (für einen neuen Namen wie Write).
+    /// </summary>
+    public enum Access { Read, Write, Execute, Modify }
 
     /// <summary>
     /// Zugang zum Dateisystem (VIB-2). Gelesen und geschrieben wird mit den normalen .NET-Klassen
@@ -157,23 +161,43 @@ namespace VibanOS.FileSystem
         }
 
         /// <summary>
-        /// Zentrale Rechteprüfung für Dateien. Alle Dateibefehle fragen hier nach.
-        /// Der Systemordner mit der Nutzerdatei ist Administratoren vorbehalten, sonst könnte sich
-        /// jeder Nutzer dort selbst zum Administrator machen.
-        /// ponytail: Alles andere steht bisher jedem offen. VIB-18 ergänzt Besitzer, Gruppe und
-        /// rwx-Rechte aus system/permissions.txt an genau dieser Stelle.
+        /// Zentrale Rechteprüfung für Dateien. Alle Dateibefehle fragen hier nach. root (und Administratoren mit sudo) darf
+        /// alles. Der Systemordner mit Nutzer- und Rechtedatei ist ihnen vorbehalten, sonst könnte sich jeder Nutzer dort
+        /// selbst zum Administrator machen. Sonst gelten die Rechte aus FileModes wie unter Unix: x an jedem Ordner auf dem
+        /// Weg, r zum Lesen und Auflisten, x zum Hineingehen, w am Ordner zum Anlegen, Löschen und Umbenennen.
         /// </summary>
         public static bool CanAccess(User user, string path, Access access)
         {
             // Wie /etc/shadow unter Unix: Auch Administratoren außer root kommen nur mit sudo in den Systemordner.
             if (OS.Users.Allowed(user, Permission.UserManage)) return true;
-            // FAT gibt jedem langen Namen einen zweiten, kurzen (aus "system" wird SYSTEM~1) und findet
-            // Dateien unter beiden. Die Prüfung unten kennt nur den langen Namen. Damit sie sich über den
-            // kurzen nicht umgehen lässt, sind Namen mit ~ Administratoren vorbehalten.
-            if (path.IndexOf('~') >= 0) return false;
+            if (Closed(path) || !FileModes.CanReach(user, path)) return false;
+            FileRights own = FileModes.Of(path);
+            if (access == Access.Read) return FileModes.Has(user, own, FileModes.Read);
+            if (access == Access.Execute) return FileModes.Has(user, own, FileModes.Execute);
+            if (access == Access.Modify && File.Exists(path)) return FileModes.Has(user, own, FileModes.Write);
+            // Anlegen, Löschen und Umbenennen brauchen w am Ordner, Bestehendes dazu w an sich selbst. Strenger als Unix:
+            // Fremdes löscht man auch in einem Ordner mit 777 nicht. Ein neuer Name hat noch keine eigenen Rechte.
+            bool exists = File.Exists(path) || Directory.Exists(path);
+            return FileModes.Has(user, FileModes.OfFolder(path), FileModes.Write) && (!exists || FileModes.Has(user, own, FileModes.Write));
+        }
+
+        /// <summary>Darf der Nutzer Rechte und Gruppe ändern (chmod)? Nur der Besitzer, root und Administratoren mit sudo.</summary>
+        public static bool CanChange(User user, string path)
+        {
+            if (OS.Users.Allowed(user, Permission.UserManage)) return true;
+            return user != null && !Closed(path) && FileModes.CanReach(user, path) && FileModes.Of(path).Owner == user.Name;
+        }
+
+        // Was nur root und Administratoren mit sudo erreichen.
+        private static bool Closed(string path)
+        {
+            // FAT gibt jedem langen Namen einen zweiten, kurzen (aus "system" wird SYSTEM~1) und findet Dateien unter beiden.
+            // Die Prüfungen kennen nur den langen Namen. Damit sie sich über den kurzen nicht umgehen lassen, sind Namen mit ~
+            // Administratoren vorbehalten.
+            if (path.IndexOf('~') >= 0) return true;
             // FAT unterscheidet Groß- und Kleinschreibung nicht, deshalb hier auch nicht.
             string wanted = path.ToLowerInvariant(), system = SystemDirectory.ToLowerInvariant();
-            return wanted != system && !Text.HasPrefix(wanted, system + Separator);
+            return wanted == system || Text.HasPrefix(wanted, system + Separator);
         }
     }
 }
