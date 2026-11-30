@@ -72,6 +72,7 @@ namespace VibanOS.Processes
             Process p = Get(id);
             if (p == null) return false;
             p.State = ProcessState.Terminated;
+            Release(id);
             p.Mailbox.Close();
             OS.Memory.FreeAll(id);
             All.RemoveAt(IndexOf(id));
@@ -148,7 +149,7 @@ namespace VibanOS.Processes
             Current = null;
             next.Steps++;
             if (next.State == ProcessState.Running) next.State = ProcessState.Ready;
-            if (next.State == ProcessState.Terminated) OS.Memory.FreeAll(next.Id);
+            if (next.State == ProcessState.Terminated) Release(next.Id);
             return !next.Passive;
         }
 
@@ -171,7 +172,14 @@ namespace VibanOS.Processes
             Current = p; // Solange er abbaut, hat er die CPU. Wartet sein Aufräumcode noch einmal, bleibt er dort stehen.
             Context.SwitchTo(p);
             Current = null;
-            OS.Memory.FreeAll(p.Id); // Was sein Aufräumcode noch angefordert hat, gäbe sonst niemand mehr frei.
+            Release(p.Id); // Was sein Aufräumcode noch angefordert hat, gäbe sonst niemand mehr frei.
+        }
+
+        /// <summary>Gibt frei, was ein beendeter Prozess hält: Speicher, Sperren, Betriebsmittel, Plätze in Warteschlangen.</summary>
+        internal void Release(int id)
+        {
+            OS.Memory.FreeAll(id);
+            OS.Locks.ReleaseAll(id);
         }
     }
 }
