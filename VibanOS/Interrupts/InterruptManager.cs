@@ -61,6 +61,12 @@ namespace VibanOS.Interrupts
         /// <summary>Ticks seit dem Start, je TimerPeriodMs, mit nachgezählten verschluckten Interrupts (siehe OnTimer).</summary>
         public long TimerTicks { get { return ticks; } }
 
+        /// <summary>
+        /// Jetzt in Ticks: TimerTicks, oder die Uhr, wenn seit dem letzten Interrupt welche verschluckt sind. Ab hier zählen
+        /// sleep und Zeitscheiben, sonst zählte der nächste Interrupt die verschluckten in ihre Dauer hinein.
+        /// </summary>
+        public long Now { get { long due = Due(); return due > ticks ? due : ticks; } }
+
         /// <summary>Timer-Interrupts, die wirklich kamen.</summary>
         public long TimerInterrupts { get { return timer.Count; } }
 
@@ -75,13 +81,18 @@ namespace VibanOS.Interrupts
         // Läuft im Interrupt: nur rechnen. Keine Ausgabe, kein new, keine Liste anfassen, sonst stürzt COSMOS ab.
         // Kommt der Gast nicht nach, verschluckt QEMU Timer-Interrupts (auf dem Mac rund jeden fünften), und eine Uhr aus
         // gezählten Interrupts ginge nach. Wie Linux früher zählt der Handler die verpassten Ticks deshalb am
-        // Zeitstempelzähler der CPU nach. Jeder Interrupt bringt mindestens einen Tick.
+        // Zeitstempelzähler der CPU nach. Ein Interrupt zählt einen Tick, aber höchstens einen über die Uhr hinaus: Holt
+        // QEMU verschluckte Interrupts später im Schwall nach (KVM), liefe die Uhr sonst für immer vor. Ohne Uhr bleibt due 0,
+        // dann zählt jeder Interrupt.
         private void OnTimer()
         {
             timer.Count++;
-            long due = (Clock() - startedAt) / TimerPeriodMs;
-            ticks = due > ticks ? due : ticks + 1;
+            long due = Due();
+            if (due > ticks) ticks = due;
+            else if (due == ticks || due == 0) ticks++;
         }
+
+        private long Due() { return (Clock() - startedAt) / TimerPeriodMs; }
 
         private static long Timestamp()
         {

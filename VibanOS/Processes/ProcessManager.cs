@@ -142,7 +142,7 @@ namespace VibanOS.Processes
 
             Current = next;
             next.State = ProcessState.Running;
-            sliceStart = OS.Interrupts.TimerTicks;
+            sliceStart = OS.Interrupts.Now;
             if (!next.Passive) Context.SwitchTo(next);
             Current = null;
             next.Steps++;

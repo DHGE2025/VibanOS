@@ -2271,6 +2271,18 @@ namespace VibanOS.Preview
             Check(OS.Interrupts.TimerInterrupts == fired + 1
                 && Last().Text == "Läuft seit 1:02:04, 372400 Ticks je 10 ms, davon 99 für verschluckte Timer-Interrupts nachgezählt.",
                 "Verschluckte Timer-Interrupts zählt der Handler an der Uhr der CPU nach, uptime geht nicht nach");
+            Platform.Hardware.FireTimer(5);
+            Check(OS.Interrupts.TimerTicks == 372401 && OS.Interrupts.TimerInterrupts == fired + 6,
+                "Kommen verschluckte Interrupts im Schwall nach, läuft die Uhr höchstens einen Tick vor");
+            // Eine Sekunde lang kam wieder keiner: sleep wartet trotzdem ab jetzt, nicht ab dem letzten Interrupt.
+            timerClock += 100 * InterruptManager.TimerPeriodMs;
+            OS.Shell.Execute("sleep 25");
+            bool counted = OS.Shell.Prompt == "sleep: noch 30 ms, Escape bricht ab";
+            Platform.Hardware.FireTimer(1);
+            OS.Tick();
+            Check(counted && OS.Shell.Busy, "sleep zählt ab der Uhr, auch wenn Interrupts verschluckt sind");
+            OS.Shell.Cancel();
+            timerClock = BootClock; // Ab hier steht die Uhr wieder: Jeder Interrupt zählt einen Tick.
 
             // sleep wartet auf den Timer, nicht auf Durchläufe der Kernel-Schleife.
             OS.Shell.Execute("sleep 25");
@@ -2322,8 +2334,10 @@ namespace VibanOS.Preview
             foreach (Process p in OS.Processes.All) p.Stopped = true;
             OS.Shell.Execute("slice 3");
             Check(OS.Processes.Slice == 3 && Last().Text.StartsWith("Zeitscheibe 3 Timer-Interrupts (30 ms)"), "slice stellt die Zeitscheibe ein");
+            // Vorher verschluckte Interrupts zählen nicht in die erste Zeitscheibe, danach geht die Uhr mit dem Timer.
+            timerClock = BootClock + (OS.Interrupts.TimerTicks + 100) * InterruptManager.TimerPeriodMs;
             int rounds = 0;
-            Script worker = Spawn(p => { while (true) { rounds++; Platform.Hardware.FireTimer(1); p.Pause(); } });
+            Script worker = Spawn(p => { while (true) { rounds++; timerClock += InterruptManager.TimerPeriodMs; Platform.Hardware.FireTimer(1); p.Pause(); } });
             Until(() => worker.Steps == 2);
             Check(rounds == 6, "Mit Zeitscheibe läuft ein Prozess so viele Timer-Interrupts lang, wie sie dauert");
             Script sleeper = Spawn(p => { OS.Processes.Block(p); p.Output = "geweckt"; });

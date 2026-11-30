@@ -100,7 +100,7 @@ namespace VibanOS.Cli.Commands
             if (!OS.Interrupts.TimerRunning) { shell.Error("Kein Timer-Interrupt: COSMOS hat beim Start keinen Timer gemeldet."); return; }
             // Aufrunden: Wer 15 ms will, wartet zwei Interrupts, nicht einen.
             long ticks = ((long)ms + InterruptManager.TimerPeriodMs - 1) / InterruptManager.TimerPeriodMs;
-            shell.Start(new SleepJob(OS.Interrupts.TimerTicks + ticks));
+            shell.Start(new SleepJob(OS.Interrupts.Now + ticks));
         }
 
         private class SleepJob : Job
@@ -113,7 +113,7 @@ namespace VibanOS.Cli.Commands
 
             public override string Status
             {
-                get { return "sleep: noch " + System.Math.Max(0, until - OS.Interrupts.TimerTicks) * InterruptManager.TimerPeriodMs + " ms, Escape bricht ab"; }
+                get { return "sleep: noch " + System.Math.Max(0, until - OS.Interrupts.Now) * InterruptManager.TimerPeriodMs + " ms, Escape bricht ab"; }
             }
 
             public override bool Step(Shell shell) { return OS.Interrupts.TimerTicks >= until; }
