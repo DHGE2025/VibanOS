@@ -1786,6 +1786,7 @@ namespace VibanOS.Preview
             DesignSheet(output);
             Pieces();
             Contexts();
+            Pipes();
 
             Directory.SetCurrentDirectory(output);
             // Aufräumen kippt den bestandenen Test nicht: Unter Windows lässt sich ein Ordner nicht löschen, solange ein
@@ -2235,6 +2236,121 @@ namespace VibanOS.Preview
             OS.Processes.Kill(app.Id);
             OS.Tick();
             foreach (Process p in OS.Processes.All) p.Stopped = false;
+        }
+
+        // Umleitung und Pipes (VIB-24): |, >, >>, < und die Filter grep, wc, head, tail, sort.
+        private static void Pipes()
+        {
+            OS.Users.Login(UserManager.Root, "geheim");
+            string home = OS.Users.Current.HomeDirectory, folder = Vfs.Combine(home, "pipes");
+            Directory.CreateDirectory(folder);
+            OS.Shell.CurrentDirectory = folder;
+            File.WriteAllText(Vfs.Combine(folder, "b.txt"), "b");
+            File.WriteAllText(Vfs.Combine(folder, "a.txt"), "a");
+            Directory.CreateDirectory(Vfs.Combine(folder, "ordner"));
+
+            StopClocks();
+            OS.Shell.Execute("start clock");
+            OS.Shell.Clear();
+            OS.Shell.Execute("ps | grep clock");
+            string row = OS.Shell.Lines.Count > 0 ? Last().Text : "";
+            Check(OS.Shell.Lines.Count == 1 && row.Contains("clock"), "ps | grep clock zeigt nur die passende Zeile");
+            int words = 0;
+            foreach (string part in row.Split(' ')) if (part != "") words++;
+            OS.Shell.Clear();
+            OS.Shell.Execute("ps | grep clock | wc");
+            Check(Output() == "1 Zeile, " + words + " Wörter, " + row.Length + " Zeichen", "Mehrere Pipes hintereinander");
+
+            OS.Shell.Clear();
+            OS.Shell.Execute("ls");
+            string listed = Output();
+            OS.Shell.Clear();
+            OS.Shell.Execute("ls > liste.txt");
+            bool quiet = OS.Shell.Lines.Count == 0;
+            OS.Shell.Execute("cat liste.txt");
+            Check(quiet && Output() == listed && File.ReadAllText(Vfs.Combine(folder, "liste.txt")) == listed, "ls > liste.txt und cat liste.txt zeigen dasselbe");
+            OS.Shell.Execute("echo eins > z.txt");
+            OS.Shell.Execute("echo zwei >> z.txt");
+            OS.Shell.Execute("echo \"drei | vier\" >>z.txt");
+            Check(File.ReadAllText(Vfs.Combine(folder, "z.txt")) == "eins\nzwei\ndrei | vier", "> schreibt neu, >> hängt eine Zeile an, | in Anführungszeichen ist Text");
+            OS.Shell.Execute("echo eins > z.txt");
+            Check(File.ReadAllText(Vfs.Combine(folder, "z.txt")) == "eins", "> überschreibt");
+
+            File.WriteAllText(Vfs.Combine(folder, "w.txt"), "Birne\napfel\nÄpfel\nApfel\n");
+            OS.Shell.Clear();
+            OS.Shell.Execute("sort < w.txt");
+            Check(Output() == "Apfel\nBirne\napfel\nÄpfel", "sort sortiert nach Zeichencode, ohne Ländereinstellung");
+            OS.Shell.Clear();
+            OS.Shell.Execute("wc < w.txt");
+            Check(Output() == "4 Zeilen, 4 Wörter, 20 Zeichen", "wc zählt Zeilen, Wörter und Zeichen, das letzte Zeilenende beginnt keine Zeile");
+            OS.Shell.Clear();
+            OS.Shell.Execute("sort < w.txt | head 2");
+            string head = Output();
+            OS.Shell.Clear();
+            OS.Shell.Execute("sort < w.txt | tail -n 1");
+            string tail = Output();
+            OS.Shell.Clear();
+            OS.Shell.Execute("help > hilfe.txt");
+            OS.Shell.Execute("head < hilfe.txt");
+            int ten = OS.Shell.Lines.Count;
+            OS.Shell.Execute("tail 0 < hilfe.txt");
+            Check(head == "Apfel\nBirne" && tail == "Äpfel" && ten == 10 && OS.Shell.Lines.Count == 10, "head und tail zeigen die ersten und letzten Zeilen, ohne Angabe 10");
+            OS.Shell.Clear();
+            OS.Shell.Execute("grep Apfel < w.txt");
+            Check(Output() == "Apfel", "grep unterscheidet Groß- und Kleinschreibung");
+
+            // Fehler gehen ins Terminal, nicht in die Datei.
+            OS.Shell.Clear();
+            OS.Shell.Execute("cat fehlt.txt > leer.txt");
+            Check(OS.Shell.Lines.Count == 1 && Last().Style == LineStyle.Error && File.ReadAllText(Vfs.Combine(folder, "leer.txt")) == "", "Fehler gehen ins Terminal, nicht in die Datei");
+            OS.Shell.Execute("grep x");
+            Check(Last().Style == LineStyle.Error && Last().Text.Contains("liest aus einer Pipe"), "Ein Filter ohne Eingabe sagt, wie es geht");
+            OS.Shell.Execute("echo a|b");
+            Check(Last().Text.StartsWith("Unbekannter Befehl: b"), "| ohne Anführungszeichen trennt Befehle");
+            string[] wrong = { "| grep x", "ls |", "ls >", "ls > a.txt | grep a", "grep a < a.txt < b.txt", "ls | grep a < a.txt", "ls > a.txt > b.txt" };
+            bool refused = true;
+            for (int i = 0; i < wrong.Length; i++)
+            {
+                OS.Shell.Clear();
+                OS.Shell.Execute(wrong[i]);
+                refused &= OS.Shell.Lines.Count == 1 && Last().Style == LineStyle.Error;
+            }
+            Check(refused && File.ReadAllText(Vfs.Combine(folder, "a.txt")) == "a", "Falsch gesetzte |, < und > werden abgelehnt, ohne etwas auszuführen");
+            OS.Shell.Execute("ls > ordner");
+            Check(Last().Text.StartsWith("Das ist ein Ordner"), "> schreibt nicht in einen Ordner");
+
+            // Was nachfragt oder in Schritten arbeitet, lässt sich nicht umleiten. Es fängt gar nicht erst an.
+            OS.Shell.Execute("passwd | grep x");
+            Check(!OS.Shell.Asking && Last().Text.StartsWith("passwd: Befehle mit Rückfrage"), "Eine Rückfrage bleibt nicht in einer Pipe hängen");
+            OS.Shell.Execute("rm -r ordner > log.txt");
+            Check(!OS.Shell.Busy && Directory.Exists(Vfs.Combine(folder, "ordner")) && Last().Text.StartsWith("rm: Befehle mit Rückfrage") && !File.Exists(Vfs.Combine(folder, "log.txt")),
+                "Arbeit in Schritten startet nicht in einer Umleitung");
+
+            // Dieselben Rechte wie cat und write.
+            OS.Users.Add("pia", "piapw", UserManager.UserGroup);
+            OS.Users.Login("pia", "piapw");
+            OS.Shell.Execute("ls > /system/liste.txt");
+            bool written = File.Exists(Path.Combine(Vfs.SystemDirectory, "liste.txt"));
+            OS.Shell.Execute("grep root < /system/users.txt");
+            Check(!written && Last().Text == "Zugriff verweigert: " + Vfs.SystemDirectory + Vfs.Separator + "users.txt", "Umleitung prüft die Rechte wie cat und write");
+            OS.Users.Login(UserManager.Root, "geheim");
+            OS.Shell.CurrentDirectory = home;
+            StopClocks();
+        }
+
+        private static void StopClocks()
+        {
+            foreach (Process p in new List<Process>(OS.Processes.All))
+                if (p.Name == "clock") OS.Processes.Kill(p.Id);
+            OS.Tick();
+        }
+
+        // Alle Zeilen des Terminals, mit Zeilenende getrennt.
+        private static string Output()
+        {
+            List<string> texts = new List<string>();
+            foreach (ShellLine line in OS.Shell.Lines) texts.Add(line.Text);
+            return string.Join("\n", texts);
         }
 
         // Ein Prozess, dessen Programm die Prüfung mitbringt.

@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using VibanOS.Core;
 using VibanOS.FileSystem;
 using VibanOS.Users;
@@ -72,6 +73,15 @@ namespace VibanOS.Cli
         /// <summary>true: Ein Befehl arbeitet noch in Schritten. Bis er fertig ist, nimmt die Shell keine Befehle an.</summary>
         public bool Busy { get { return job != null; } }
 
+        // Umleitung und Pipes (VIB-24): Solange capture nicht null ist, landen Ausgaben dort statt im Terminal, Fehler nie.
+        private List<string> capture;
+
+        /// <summary>
+        /// Eingabe eines Befehls aus einer Pipe (ps | grep clock) oder mit &lt; aus einer Datei, null ohne. Die Filterbefehle
+        /// (grep, wc, head, tail, sort) lesen sie, alle anderen Befehle beachten sie nicht.
+        /// </summary>
+        public List<string> Input;
+
         public void Register(Command command) { Commands.Add(command); }
 
         public Command Find(string name)
@@ -100,6 +110,7 @@ namespace VibanOS.Cli
         {
             // Zeilenenden aus Windows-Dateien und Tabulatoren kennt die Schrift nicht als Zeichen.
             string[] parts = text.Replace("\r", "").Replace("\t", "    ").Split('\n');
+            if (capture != null && style != LineStyle.Error) { capture.AddRange(parts); return; }
             // Mehr als MaxLines Zeilen hebt die Shell nicht auf, von sehr langen Texten bleibt also das Ende.
             for (int i = parts.Length > MaxLines ? parts.Length - MaxLines : 0; i < parts.Length; i++)
             {
@@ -194,12 +205,113 @@ namespace VibanOS.Cli
             Execute(input);
         }
 
-        /// <summary>Führt eine Befehlszeile aus. Fehler eines Befehls landen als Meldung im Terminal.</summary>
+        /// <summary>
+        /// Führt eine Befehlszeile aus. Fehler eines Befehls landen als Meldung im Terminal. Mit | geht die Ausgabe eines Befehls
+        /// als Input an den nächsten, mit &gt; und &gt;&gt; in eine Datei, mit &lt; kommt der Input des ersten aus einer Datei.
+        /// </summary>
         public void Execute(string input)
         {
-            List<string> words = Split(input);
+            List<bool> ops = new List<bool>();
+            List<string> words = Split(input, ops);
             if (words.Count == 0) return;
-            Run(words.ToArray());
+            if (!ops.Contains(true)) { Run(words.ToArray()); return; }
+
+            // Zerlegen: Befehle zwischen den |, nach < und > steht genau ein Dateiname, der Rest gehört wieder zum Befehl.
+            List<List<string>> stages = new List<List<string>>();
+            List<string> stage = new List<string>();
+            string from = null, to = null;
+            bool append = false;
+            for (int i = 0; i < words.Count; i++)
+            {
+                if (!ops[i]) { stage.Add(words[i]); continue; }
+                if (words[i] == "|")
+                {
+                    if (stage.Count == 0) { Error("Vor und nach | muss ein Befehl stehen."); return; }
+                    if (to != null) { Error("> und >> gehen nur einmal, beim letzten Befehl."); return; }
+                    stages.Add(stage);
+                    stage = new List<string>();
+                    continue;
+                }
+                if (i + 1 >= words.Count || ops[i + 1]) { Error("Nach " + words[i] + " fehlt der Dateiname."); return; }
+                string file = Vfs.Resolve(CurrentDirectory, words[++i]);
+                if (words[i - 1] == "<")
+                {
+                    if (from != null || stages.Count > 0) { Error("< geht nur einmal und nur beim ersten Befehl."); return; }
+                    from = file;
+                }
+                else
+                {
+                    if (to != null) { Error("> und >> gehen nur einmal, beim letzten Befehl."); return; }
+                    to = file;
+                    append = words[i - 1] == ">>";
+                }
+            }
+            if (stage.Count == 0) { Error("Vor und nach | muss ein Befehl stehen."); return; }
+            stages.Add(stage);
+
+            // Die Dateien vorher prüfen, mit denselben Regeln wie cat und write: Sonst liefe der Befehl umsonst.
+            List<string> lines = null;
+            if (from != null)
+            {
+                lines = ReadInput(from);
+                if (lines == null) return;
+            }
+            if (to != null && !CanWrite(to)) return;
+            for (int i = 0; i < stages.Count; i++)
+            {
+                bool last = i == stages.Count - 1;
+                Input = lines;
+                capture = last && to == null ? null : new List<string>();
+                try { Run(stages[i].ToArray()); }
+                finally { lines = capture; capture = null; Input = null; }
+                // Was nachfragt oder in Schritten arbeitet, käme erst nach der Pipe zum Zug. Es fängt dann gar nicht erst an.
+                if (answer != null || job != null)
+                {
+                    question = null;
+                    answer = null;
+                    Masked = false;
+                    Settings.ApplyKeyboard();
+                    if (job != null && job.Stop(this)) job = null;
+                    Error(stages[i][0] + ": Befehle mit Rückfrage oder in Schritten gehen nicht in einer Pipe oder Umleitung.");
+                    return;
+                }
+            }
+            if (to != null) WriteOutput(to, append, lines);
+        }
+
+        // Für <: Text einer Datei als Zeilen. null: Es ging nicht, der Grund steht im Terminal.
+        private List<string> ReadInput(string path)
+        {
+            if (!Vfs.Available) { Error("Kein Dateisystem eingebunden."); return null; }
+            if (!Vfs.CanAccess(OS.Users.Current, path, Access.Read)) { Error("Zugriff verweigert: " + path); return null; }
+            if (!File.Exists(path)) { Error("Datei nicht gefunden: " + path); return null; }
+            string text = File.ReadAllText(path).Replace("\r", "");
+            List<string> lines = new List<string>(text.Split('\n'));
+            // Ein Zeilenende am Schluss beginnt keine weitere Zeile, und eine leere Datei hat keine.
+            if (lines[lines.Count - 1] == "") lines.RemoveAt(lines.Count - 1);
+            return lines;
+        }
+
+        private bool CanWrite(string path)
+        {
+            if (!Vfs.Available) { Error("Kein Dateisystem eingebunden."); return false; }
+            if (!Vfs.CanAccess(OS.Users.Current, path, Access.Write)) { Error("Zugriff verweigert: " + path); return false; }
+            if (Directory.Exists(path)) { Error("Das ist ein Ordner: " + path); return false; }
+            return true;
+        }
+
+        // Für > und >>: die Zeilen wie bei write ohne Zeilenende am Schluss. >> beginnt eine neue Zeile, wenn die Datei nicht leer ist.
+        private void WriteOutput(string path, bool append, List<string> lines)
+        {
+            string text = string.Join("\n", lines);
+            try
+            {
+                if (!append || !File.Exists(path)) { File.WriteAllText(path, text); return; }
+                if (lines.Count == 0) return;
+                if (new FileInfo(path).Length > 0) text = "\n" + text;
+                File.AppendAllText(path, text);
+            }
+            catch (Exception e) { Error((append ? ">> " : "> ") + path + ": " + e.Message); }
         }
 
         /// <summary>
@@ -250,26 +362,33 @@ namespace VibanOS.Cli
             return s;
         }
 
-        // Trennt an Leerzeichen. "Text in Anführungszeichen" bleibt ein Argument, auch der leere Text "".
-        private static List<string> Split(string input)
+        // Trennt an Leerzeichen. "Text in Anführungszeichen" bleibt ein Argument, auch der leere Text "". Außerhalb von
+        // Anführungszeichen sind |, <, > und >> eigene Wörter, ops sagt für jedes Wort, ob es eines davon ist.
+        private static List<string> Split(string input, List<bool> ops)
         {
             List<string> words = new List<string>();
             string word = "";
             bool quoted = false, hadQuote = false;
-            for (int i = 0; i < input.Length; i++)
+            for (int i = 0; i <= input.Length; i++)
             {
-                char c = input[i];
+                bool end = i == input.Length; // Das Ende trennt immer, auch hinter einem offenen Anführungszeichen.
+                char c = end ? ' ' : input[i];
                 if (c == '"') { quoted = !quoted; hadQuote = true; continue; }
-                if (c == ' ' && !quoted)
+                bool op = !end && !quoted && (c == '|' || c == '<' || c == '>');
+                if (end || (c == ' ' && !quoted) || op)
                 {
-                    if (word != "" || hadQuote) words.Add(word);
+                    if (word != "" || hadQuote) { words.Add(word); ops.Add(false); }
                     word = "";
                     hadQuote = false;
+                    if (!op) continue;
+                    bool twice = c == '>' && i + 1 < input.Length && input[i + 1] == '>';
+                    words.Add(twice ? ">>" : c.ToString());
+                    ops.Add(true);
+                    if (twice) i++;
                     continue;
                 }
                 word += c;
             }
-            if (word != "" || hadQuote) words.Add(word);
             return words;
         }
     }
