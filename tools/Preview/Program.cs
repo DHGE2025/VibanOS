@@ -2007,9 +2007,9 @@ namespace VibanOS.Preview
             DesignSheet(output);
             Pieces();
             Contexts();
-            Deadlocks();
             Interrupts();
             IpcChecks(output);
+            Deadlocks(); // am Ende, damit die Prozessnummern in den Bildern davor gleich bleiben
 
             Directory.SetCurrentDirectory(output);
             // Aufräumen kippt den bestandenen Test nicht: Unter Windows lässt sich ein Ordner nicht löschen, solange ein
@@ -2622,6 +2622,8 @@ namespace VibanOS.Preview
                 "prodcons lässt sich wiederholen und legt dabei keine neuen Semaphoren an");
             foreach (Process p in again.Workers) OS.Processes.Kill(p.Id);
             OS.Tick();
+        }
+
         private const long BootClock = 5000; // Stand der Uhr beim Start, nicht 0: Der Timer muss von dort an rechnen
         private static long timerClock;
 

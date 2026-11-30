@@ -45,7 +45,6 @@ namespace VibanOS.Cli
             shell.Register(new DeadlockCommand());
             shell.Register(new BankerCommand());
             shell.Register(new ProdconsCommand());
-          
             // Nachrichten (VIB-13)
             shell.Register(new MsgCommand());
             shell.Register(new MailboxCommand());
