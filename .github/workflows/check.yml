@@ -93,4 +93,5 @@ jobs:
       # Kein "cosmos install": Das fragt nach und bricht ohne Eingabe ab. Zum Bauen reichen die beiden Werkzeuge, xorriso (ISO-Abbild), lld (Linker) und clang (übersetzt die Assembler-Dateien von COSMOS).
       - name: cosmos build
         working-directory: VibanOS
-        run: cosmos build < /dev/null
+        # -v zeigt die ganze Ausgabe von clang und Linker, sonst nur die letzten Zeilen eines Fehlers.
+        run: cosmos build -v < /dev/null
