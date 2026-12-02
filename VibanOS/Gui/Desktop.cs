@@ -970,6 +970,8 @@ namespace VibanOS.Gui
             if (w == null || IndexOf(w) < 0) return false;
             if (t[0] == "titel") return VisibleTitle(w, out x, out y);
             if (t[0] == "knopf") return t.Length == 3 && w.Target(t[2], out x, out y);
+            // Die Ecke unten rechts, genau auf dem Rand: Dort greift das Ziehen (Window.EdgeAt), und sie liegt nie unter dem Dock.
+            if (t[0] == "ecke") { x = w.X + w.Width - 1; y = w.Y + w.Height - 1; return w.CanResize; }
             int button = t[0] == "schliessen" ? Window.CloseButton : t[0] == "minimieren" ? Window.MinimizeButton : Window.ZoomButton;
             x = w.X + T.Space.M + button * (T.Size.Control + T.Size.ControlGap) + T.Size.Control / 2;
             y = w.Y + T.Size.TitleBar / 2;

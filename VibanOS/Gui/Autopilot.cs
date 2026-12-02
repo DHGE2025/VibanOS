@@ -62,6 +62,7 @@ namespace VibanOS.Gui
         private bool hurry;         // Leertaste im laufenden Schritt: den Rest ohne Bewegung
         private int fromX, fromY, toX, toY, endX, endY, travel;
         private int typed, retries;
+        private long seekStart = -1; // seit wann ein Ziel fehlt, -1: keins
         private long now, shownAt;
         private bool begun;
         private long rippleAt = long.MinValue / 2;
@@ -88,7 +89,8 @@ namespace VibanOS.Gui
         /// Liest einen Ablauf, eine Anweisung je Zeile, # leitet einen Kommentar ein:
         /// schritt Überschrift · text Erklärung (mehrere Zeilen werden verbunden) · zeige Ziel · klick Ziel ·
         /// ziehe Ziel nach Ziel · tippe Text · befehl Text (tippt ins Terminal und drückt Eingabe) · taste Name · warte Sekunden.
-        /// Ziele: dock App, titel App, schliessen App, minimieren App, zoomen App, knopf App Name, rand links|rechts|oben|unten, mitte.
+        /// Ziele: dock App, titel App, schliessen App, minimieren App, zoomen App, ecke App (unten rechts, zum Größerziehen),
+        /// knopf App Name, rand links|rechts|oben|unten, mitte.
         /// null mit error, wenn eine Zeile nicht passt.
         /// </summary>
         public static Autopilot Parse(string text, out string error)
@@ -178,10 +180,10 @@ namespace VibanOS.Gui
             if (t.Length == 1 && t[0] == "mitte") return null;
             if (t.Length == 2 && t[0] == "rand")
                 return t[1] == "links" || t[1] == "rechts" || t[1] == "oben" || t[1] == "unten" ? null : "Rand ist links, rechts, oben oder unten.";
-            bool app = t.Length == 2 && (t[0] == "dock" || t[0] == "titel" || t[0] == "schliessen" || t[0] == "minimieren" || t[0] == "zoomen");
+            bool app = t.Length == 2 && (t[0] == "dock" || t[0] == "titel" || t[0] == "schliessen" || t[0] == "minimieren" || t[0] == "zoomen" || t[0] == "ecke");
             if (app || (t.Length == 3 && t[0] == "knopf"))
                 return Icons.Named(t[1]) >= 0 ? null : "Unbekannte App '" + t[1] + "'.";
-            return "Unbekanntes Ziel '" + string.Join(" ", t) + "'. Ziele: dock, titel, schliessen, minimieren, zoomen, knopf, rand, mitte.";
+            return "Unbekanntes Ziel '" + string.Join(" ", t) + "'. Ziele: dock, titel, schliessen, minimieren, zoomen, ecke, knopf, rand, mitte.";
         }
 
         private static bool KeyNamed(string name, out Key key, out char c)
@@ -304,7 +306,18 @@ namespace VibanOS.Gui
                 case Act.Drag:
                     if (stage == 0)
                     {
-                        if (!d.Locate(m.Target, out x, out y) || (m.Act == Act.Drag && !d.Locate(m.To, out endX, out endY))) { Missed++; done = true; break; }
+                        if (!d.Locate(m.Target, out x, out y) || (m.Act == Act.Drag && !d.Locate(m.To, out endX, out endY)))
+                        {
+                            // Manches Ziel erscheint erst ein Bild später (der Knopf nach der Wahl einer Zeile, eine Zeile, zu
+                            // der die Liste erst blättert). Kurz warten, dann überspringen.
+                            if (seekStart < 0) seekStart = now;
+                            if (now - seekStart < T.Motion.Seek) break;
+                            seekStart = -1;
+                            Missed++;
+                            done = true;
+                            break;
+                        }
+                        seekStart = -1;
                         Aim(d, x, y);
                         stage = 1;
                     }
@@ -471,7 +484,7 @@ namespace VibanOS.Gui
 
         /// <summary>
         /// Die Vorführung für die Präsentation, etwa 10 Minuten. Sie setzt eine eingerichtete Platte voraus und läuft als
-        /// root am besten (Rechte, Prozesse anderer). 'vorfuehrung 9' beginnt bei Schritt 9.
+        /// root am besten (Rechte, Prozesse anderer). 'vorfuehrung 13' beginnt bei Schritt 13 (den Philosophen).
         /// </summary>
         public const string Show =
 @"# Vorführung von VibanOS (VIB-40). Start mit 'vorfuehrung', Leertaste: weiter, Escape: Ende.
@@ -491,6 +504,19 @@ warte 0.4
 ziehe titel terminal nach rand links
 warte 0.4
 
+schritt Fenstergröße
+text Jedes Fenster lässt sich an Rändern und Ecken größer und kleiner ziehen, dort wird der Zeiger zum Doppelpfeil.
+text Der grüne Knopf vergrößert es ganz, ein zweiter Klick holt die alte Größe zurück.
+klick dock dateien
+warte 0.6
+ziehe ecke dateien nach mitte
+warte 0.6
+klick zoomen dateien
+warte 0.8
+klick zoomen dateien
+warte 0.6
+klick schliessen dateien
+
 schritt Shell und Pipes
 text Jeder Befehl ist eine eigene Klasse. Pipes und Umleitungen verbinden sie wie unter Linux.
 befehl clear
@@ -508,12 +534,57 @@ klick dock dateien
 warte 2
 klick schliessen dateien
 
+schritt Ordner kopieren und löschen
+text cp -r kopiert einen Ordner samt Inhalt, rm -r löscht ihn nach einer Rückfrage. Beides arbeitet in kleinen Schritten,
+text damit die Oberfläche bedienbar bleibt, und Escape bricht ab.
+befehl clear
+befehl mkdir projekt
+befehl write projekt/notiz.txt Hallo
+befehl cp -r projekt sicherung
+befehl ls sicherung
+befehl rm -r sicherung
+befehl ja
+befehl rm -r projekt
+befehl ja
+
+schritt Umbenennen und Löschen in Dateien
+text Die App Dateien benennt um und löscht, mit denselben Prüfungen wie mv und rm im Terminal. Vor dem Löschen
+text fragt sie nach, denn einen Papierkorb gibt es nicht.
+klick dock dateien
+warte 0.6
+klick knopf dateien notiz.txt
+warte 0.4
+klick knopf dateien umbenennen
+warte 0.3
+taste hoch
+tippe alt-
+warte 0.3
+taste enter
+warte 0.6
+klick knopf dateien loeschen
+warte 0.8
+taste enter
+warte 0.6
+klick schliessen dateien
+
+schritt Skripte
+text sh führt eine Textdatei Zeile für Zeile aus, mit Variablen, if, for und sleep, ohne das System anzuhalten.
+text Eine autostart.sh im eigenen Ordner läuft bei jeder Anmeldung.
+befehl clear
+befehl echo ""for x in eins zwei drei"" > runde.sh
+befehl echo ""echo Runde \$x"" >> runde.sh
+befehl echo done >> runde.sh
+befehl cat runde.sh
+befehl sh runde.sh
+
 schritt Nutzer und Gruppen
 text Mehrere Nutzer mit Passwort als Hash mit Salt. Rechte hängen an Gruppen, Administratoren brauchen wie unter Linux sudo.
+text Am Anmeldebildschirm wählt man seinen Nutzer per Klick auf das Bild oder legt sich selbst an.
 befehl clear
 befehl whoami
 befehl users
 befehl groups
+befehl perms
 
 schritt Prozesse mit eigenem Stack
 text Jeder Prozess läuft in einem eigenen Kontext mit eigenem Stack und eigenen Registern. Der Scheduler wählt reihum,

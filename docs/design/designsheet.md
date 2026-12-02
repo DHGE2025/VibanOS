@@ -190,6 +190,7 @@ Fenster bewegen sich kurz und ruhig, nie verspielt. Die Werte stehen in `T.Motio
 | `Motion.Click` | 110 ms | Vorführung: Pause vor dem Klick, so lange bleibt die Taste gedrückt |
 | `Motion.Type` | 45 ms | Vorführung: je getipptem Zeichen |
 | `Motion.Settle` | 400 ms | Vorführung: Pause nach einem Befehl, bevor es weitergeht |
+| `Motion.Seek` | 1000 ms | Vorführung: So lange wartet der Zeiger auf ein Ziel, das erst noch erscheint (ein Knopf nach der Wahl einer Zeile, eine Zeile, zu der die Liste blättert). Danach wird es übersprungen |
 | `Motion.Ripple` | 400 ms | Vorführung: Kreis um einen Klick wächst und blendet aus |
 | `Motion.Blink` | 500 ms | Einfügemarke im Eingabefeld: so lange an, dann so lange aus. Jede Taste fängt den Takt von vorn an, beim Tippen steht sie also still. Neu gezeichnet wird dabei nur die Marke |
 

@@ -156,7 +156,7 @@ Sagen: Skripte kennen Variablen, `if`, `for` und `sleep`, und sie laufen in Schr
 
 ## Autopilot
 
-`vorfuehrung` startet die eingebaute Vorführung in 15 Schritten: Oberfläche, Shell und Pipes, Dateisystem und Rechte, Nutzer, Prozesse, Kontextwechsel, Speicher, die Philosophen mit Deadlock, Auflösen und Banker-Algorithmus, Interrupts, Netzwerk. Der Mauszeiger fährt flüssig zu seinen Zielen und klickt, Befehle erscheinen im Terminal, als würden sie getippt. Unten steht eine Tafel mit Überschrift, Erklärung und Fortschritt. Am Ende beendet sie die gestarteten Prozesse und schaltet den Banker-Algorithmus wieder aus, die App Philosophen bleibt im Dock.
+`vorfuehrung` startet die eingebaute Vorführung in 19 Schritten: Oberfläche, Fenstergröße, Shell und Pipes, Dateisystem und Rechte, Ordner kopieren und löschen (`cp -r`, `rm -r`), Umbenennen und Löschen in der App Dateien, Skripte, Nutzer, Prozesse, Kontextwechsel, Speicher, die Philosophen mit Deadlock, Auflösen und Banker-Algorithmus, Interrupts, Netzwerk. Der Mauszeiger fährt flüssig zu seinen Zielen und klickt, Befehle erscheinen im Terminal, als würden sie getippt. Unten steht eine Tafel mit Überschrift, Erklärung und Fortschritt. Am Ende beendet sie die gestarteten Prozesse und schaltet den Banker-Algorithmus wieder aus, die App Philosophen bleibt im Dock.
 
 ![Vorführung mit Autopilot](design/vorfuehrung.png)
 
@@ -166,7 +166,7 @@ Sagen: Skripte kennen Variablen, `if`, `for` und `sleep`, und sie laufen in Schr
 | Escape | Vorführung beenden |
 | Maus bewegen | Solange der Autopilot auf die Leertaste wartet, übernimmt die echte Maus. Der nächste Schritt fährt von dort los |
 
-Ein Presenter mit Weiter-Taste funktioniert also auch. `vorfuehrung 9` beginnt beim neunten Schritt (den Philosophen), `vorfuehrung mein.txt` liest einen eigenen Ablauf. Liegt im aktuellen Ordner eine Datei `vorfuehrung.txt`, geht sie dem eingebauten Ablauf vor. Mit dem Netzwerk-Schritt am besten mit `--nic e1000e` starten, sonst meldet `ping` nur, dass es keine Karte gibt.
+Ein Presenter mit Weiter-Taste funktioniert also auch. `vorfuehrung 13` beginnt beim dreizehnten Schritt (den Philosophen), `vorfuehrung mein.txt` liest einen eigenen Ablauf. Liegt im aktuellen Ordner eine Datei `vorfuehrung.txt`, geht sie dem eingebauten Ablauf vor. Mit dem Netzwerk-Schritt am besten mit `--nic e1000e` starten, sonst meldet `ping` nur, dass es keine Karte gibt.
 
 Eine Ablaufdatei hat eine Anweisung je Zeile, `#` leitet einen Kommentar ein:
 
@@ -182,7 +182,7 @@ Eine Ablaufdatei hat eine Anweisung je Zeile, `#` leitet einen Kommentar ein:
 | `taste <name>` | eine Taste: `enter`, `escape`, `tab`, `leertaste`, `links`, `rechts`, `hoch`, `runter`, `entf` |
 | `warte <sekunden>` | warten, auch `0.5` |
 
-Ziele: `dock <app>`, `titel <app>`, `schliessen <app>`, `minimieren <app>`, `zoomen <app>`, `knopf <app> <name>`, `rand links|rechts|oben|unten`, `mitte`. Apps heißen wie im Dock, klein und ohne Umlaute: `dateien`, `terminal`, `editor`, `aktivitaet`, `einstellungen`, `info`, `philosophen`. Knöpfe der App Philosophen: `deadlock`, `aufloesen`, `banker`. Ein Fehler in der Datei meldet die Zeile, bevor etwas passiert.
+Ziele: `dock <app>`, `titel <app>`, `schliessen <app>`, `minimieren <app>`, `zoomen <app>`, `ecke <app>` (unten rechts, zum Größerziehen), `knopf <app> <name>`, `rand links|rechts|oben|unten`, `mitte`. Apps heißen wie im Dock, klein und ohne Umlaute: `dateien`, `terminal`, `editor`, `aktivitaet`, `einstellungen`, `info`, `philosophen`. Knöpfe der App Philosophen: `deadlock`, `aufloesen`, `banker`. In der App Dateien: `umbenennen`, `loeschen` und jede sichtbare Zeile mit ihrem Namen (`knopf dateien notiz.txt`). Die Knöpfe erscheinen erst nach der Wahl einer Zeile, eine Zeile außerhalb der Liste blättert die App erst her. Auf so ein Ziel wartet der Autopilot bis zu einer Sekunde, erst dann überspringt er es. Ein Fehler in der Datei meldet die Zeile, bevor etwas passiert.
 
 ```
 schritt Prozesse

@@ -163,6 +163,7 @@ namespace VibanOS.Design
             public const int Click = 110;       // Pause vor dem Klick und so lange bleibt die Taste gedrückt
             public const int Type = 45;         // je getipptem Zeichen
             public const int Settle = 400;      // Pause nach einem Befehl, bevor es weitergeht
+            public const int Seek = 1000;       // so lange wartet er auf ein Ziel, das noch nicht zu sehen ist
             public const int Ripple = 400;      // Kreis um einen Klick wächst und blendet aus
         }
     }
