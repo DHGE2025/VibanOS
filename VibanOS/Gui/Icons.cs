@@ -12,11 +12,28 @@ namespace VibanOS.Gui
         public const int Activity = 3;
         public const int Settings = 4;
         public const int About = 5;
-        public const int Count = 6;
+        public const int Philosophers = 6;
+        public const int Count = 7;
+
+        // Namen der Apps, wie die Vorführung (Autopilot) sie schreibt. Reihenfolge wie die Nummern oben.
+        private static readonly string[] Names = { "dateien", "terminal", "editor", "aktivitaet", "einstellungen", "info", "philosophen" };
+
+        /// <summary>Nummer der App mit diesem Namen (klein, ä als ae geschrieben geht auch), -1: keine.</summary>
+        public static int Named(string name)
+        {
+            string n = name.ToLowerInvariant().Replace("ä", "ae");
+            for (int i = 0; i < Names.Length; i++)
+                if (Names[i] == n) return i;
+            return -1;
+        }
 
         // Richtungen der acht Zähne des Zahnrads, mal 100 (Kosinus und Sinus in 45°-Schritten).
         private static readonly int[] ToothX = { 100, 71, 0, -71, -100, -71, 0, 71 };
         private static readonly int[] ToothY = { 0, 71, 100, 71, 0, -71, -100, -71 };
+
+        // Fünf Plätze um den Tisch, mal 100 (Kosinus und Sinus in 72°-Schritten, oben beginnend).
+        private static readonly int[] SeatX = { 0, 95, 59, -59, -95 };
+        private static readonly int[] SeatY = { -100, -31, 81, 81, -31 };
 
         public static void Draw(Surface s, int icon, int x, int y, int size)
         {
@@ -69,6 +86,15 @@ namespace VibanOS.Gui
                     s.FillCircle(cx + ToothX[i] * ring / 100, cy + ToothY[i] * ring / 100, tooth, gear);
                 s.FillCircle(cx, cy, 2 * ring, gear);
                 s.FillCircle(cx, cy, ring, hole);
+            }
+            else if (icon == Philosophers)
+            {
+                // Ein runder Tisch, um ihn fünf Plätze, in den Farben des Hintergrundbilds.
+                s.FillRoundRect(x, y, size, size, r, T.Color.WallBlob3, T.Color.WallBlob2);
+                int cx = x + size / 2, cy = y + size / 2, ring = size * 3 / 10, seat = size / 6;
+                s.FillCircle(cx, cy, size * 2 / 5, T.Color.TextOnAccent);
+                for (int i = 0; i < SeatX.Length; i++)
+                    s.FillCircle(cx + SeatX[i] * ring / 100, cy + SeatY[i] * ring / 100, seat, T.Color.TextOnAccent);
             }
             else
             {

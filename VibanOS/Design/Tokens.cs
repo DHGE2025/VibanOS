@@ -63,6 +63,8 @@ namespace VibanOS.Design
             public const uint CursorFill = 0xFF111113;
             public const uint CursorEdge = 0xFFFFFFFF;
             public const uint SnapAlpha = 0x40;          // Vorschau beim Andocken: Akzent mit dieser Deckkraft (0–255)
+            public const uint RippleAlpha = 0x70;        // Kreis um einen Klick der Vorführung: Akzent, blendet von hier aus aus
+            public const uint TintAlpha = 0x33;          // Statusfarbe als Fläche: Statusanzeige und Leuchten in der App Philosophen
         }
 
         /// <summary>Abstände im 4-px-Raster.</summary>
@@ -116,6 +118,10 @@ namespace VibanOS.Design
             public const int WindowMinHeight = 280;
             public const int SnapEdge = 4;      // so nah am Bildschirmrand dockt ein gezogenes Fenster an
             public const int SnapCorner = 48;   // so weit reicht eine Ecke beim Andocken an den Rändern entlang
+            public const int Seat = 56;         // Platz eines Philosophen in der App Philosophen
+            public const int Plate = 30;        // Teller vor jedem Platz
+            public const int Fork = 26;         // Länge einer Gabel, breit ist sie Space.XS
+            public const int Caption = 880;     // Erklärung der Vorführung: so breit höchstens
         }
 
         /// <summary>Schatten: Unschärfe, Versatz nach unten, Deckkraft (0–255).</summary>
@@ -147,6 +153,17 @@ namespace VibanOS.Design
             public const int Hover = 120;       // Nutzerbild unter der Maus wächst, Ring blendet ein
             public const int Fade = 150;        // neuer Platzhalter im Feld blendet ein
             public const int Blink = 500;       // Einfügemarke im Feld: so lange an, dann so lange aus
+
+            // App Philosophen
+            public const int Fork = 250;        // eine Gabel wandert zum Teller und zurück
+
+            // Vorführung (Autopilot)
+            public const int PointerMin = 300;  // Mauszeiger fährt zum Ziel: so lange für einen kurzen Weg
+            public const int PointerMax = 800;  // und so lange für einen Weg über den ganzen Bildschirm
+            public const int Click = 110;       // Pause vor dem Klick und so lange bleibt die Taste gedrückt
+            public const int Type = 45;         // je getipptem Zeichen
+            public const int Settle = 400;      // Pause nach einem Befehl, bevor es weitergeht
+            public const int Ripple = 400;      // Kreis um einen Klick wächst und blendet aus
         }
     }
 }

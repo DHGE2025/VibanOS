@@ -2064,6 +2064,8 @@ namespace VibanOS.Preview
             Deadlocks(); // am Ende, damit die Prozessnummern in den Bildern davor gleich bleiben
 
             SessionLockChecks(output);
+            PhilosopherChecks(output);
+            PresentationChecks(output);
             Directory.SetCurrentDirectory(output);
             // Aufräumen kippt den bestandenen Test nicht: Unter Windows lässt sich ein Ordner nicht löschen, solange ein
             // anderes Programm (Virenscanner) darin noch eine Datei offen hält.
@@ -3998,6 +4000,193 @@ namespace VibanOS.Preview
             File.WriteAllText(file, savedSettings);
             Settings.Load(user);
             OS.Shell.CurrentDirectory = oldDirectory;
+        }
+
+        // Lässt die Zeit laufen wie im Kernel: alle 10 ms ein Timer-Interrupt und ein Durchlauf des Schedulers, alle 50 ms ein
+        // Bild. Die Uhr des Timers rückt dabei mit, damit die Prozesse am Timer warten können (VIB-14).
+        private static void Play(int ms)
+        {
+            long due = BootClock + (OS.Interrupts.TimerTicks + 1) * InterruptManager.TimerPeriodMs;
+            if (timerClock < due) timerClock = due;
+            for (int t = 0; t < ms; t += 10)
+            {
+                animTime += 10;
+                timerClock += InterruptManager.TimerPeriodMs;
+                Platform.Hardware.FireTimer(1);
+                OS.Tick();
+                if (t % 50 == 40) desktop.Frame(screen);
+            }
+        }
+
+        private static void ClickTarget(Window w, string name)
+        {
+            int x, y;
+            if (!w.Target(name, out x, out y)) throw new Exception("Prüfung fehlgeschlagen: Ziel " + name + " nicht gefunden");
+            Click(x, y);
+        }
+
+        private static int Seated(DiningTable table)
+        {
+            int n = 0;
+            for (int i = 0; i < DiningTable.Seats; i++)
+                if (table.Alive(i)) n++;
+            return n;
+        }
+
+        // Die speisenden Philosophen (VIB-41): Die App setzt fünf Prozesse an den Tisch, ein erzwungener Deadlock wird
+        // erkannt und aufgelöst, mit Banker entsteht keiner.
+        private static void PhilosopherChecks(string output)
+        {
+            Settings.SaverMinutes = 0; // die Tests lassen viel Zeit ohne Eingabe vergehen
+            OS.Locks.Banker = false;
+            OS.Shell.Clear();
+            int before = OS.Processes.All.Count;
+            desktop.Open(Icons.Philosophers);
+            PhilosophersWindow win = (PhilosophersWindow)desktop.Active;
+            DiningTable table = win.Table;
+            Check(OS.Processes.All.Count == before + DiningTable.Seats + 1 && OS.Locks.Find("gabel5") != null && Seated(table) == DiningTable.Seats,
+                "Die App Philosophen setzt fünf Prozesse an den Tisch, die Gabeln sind Betriebsmittel");
+            Play(8000);
+            Check(table.Meals >= DiningTable.Seats && win.Cycle.Count == 0, "Die Philosophen essen abwechselnd, von allein bleibt der Tisch ohne Deadlock");
+            bool everyone = true;
+            for (int i = 0; i < DiningTable.Seats; i++) everyone &= table.Seated[i].Meals > 0;
+            Check(everyone, "Jeder Philosoph kommt zum Essen");
+            Shot(output, "philosophen");
+            Check(win.ExplanationLines <= 2, "Die Erklärung unter dem Tisch passt in zwei Zeilen (philosophen)");
+
+            ClickTarget(win, PhilosophersWindow.DeadlockButton);
+            Play(3000);
+            Check(win.Cycle.Count == DiningTable.Seats && table.HoldingLeftOnly() == DiningTable.Seats,
+                "Deadlock erzwingen: Jeder hält seine linke Gabel und wartet auf die rechte, die Erkennung findet den Zyklus über alle fünf");
+            OS.Shell.Execute("deadlock check");
+            Check(Shown("Deadlock zwischen 5 Prozessen:"), "deadlock check im Terminal findet denselben Deadlock");
+            Shot(output, "philosophen-deadlock");
+            Check(win.ExplanationLines <= 2, "Die Erklärung unter dem Tisch passt in zwei Zeilen (philosophen-deadlock)");
+
+            int meals = table.Meals;
+            ClickTarget(win, PhilosophersWindow.ResolveButton);
+            Play(4000);
+            Check(win.Cycle.Count == 0 && Seated(table) == DiningTable.Seats - 1 && table.Meals > meals,
+                "Auflösen beendet einen Philosophen, seine Gabeln werden frei, die anderen essen weiter");
+
+            ClickTarget(win, PhilosophersWindow.BankerToggle);
+            Check(OS.Locks.Banker, "Der Schalter in der App schaltet den Banker-Algorithmus ein");
+            ClickTarget(win, PhilosophersWindow.DeadlockButton);
+            Check(Seated(table) == DiningTable.Seats, "Deadlock erzwingen setzt den beendeten Philosophen wieder an den Tisch");
+            bool refused = false, deadlocked = false;
+            meals = table.Meals;
+            for (int i = 0; i < 400; i++)
+            {
+                Play(10);
+                if (win.Cycle.Count > 0) deadlocked = true;
+                for (int seat = 0; seat < DiningTable.Seats && !refused; seat++)
+                    if (table.RefusedFork(seat) >= 0)
+                    {
+                        refused = true;
+                        Shot(output, "philosophen-banker");
+            Check(win.ExplanationLines <= 2, "Die Erklärung unter dem Tisch passt in zwei Zeilen (philosophen-banker)");
+                    }
+            }
+            Check(!deadlocked && refused && table.Meals > meals,
+                "Mit Banker entsteht kein Deadlock: Einer bekommt seine linke Gabel nicht, obwohl sie frei ist, und alle essen weiter");
+            ClickTarget(win, PhilosophersWindow.BankerToggle);
+            Check(!OS.Locks.Banker, "Ein zweiter Klick schaltet den Banker-Algorithmus aus");
+
+            int pids = OS.Processes.All.Count;
+            Click(ControlX(win, Window.CloseButton), win.Y + T.Size.TitleBar / 2);
+            Settle();
+            Check(OS.Processes.All.Count == pids - DiningTable.Seats - 1 && Seated(table) == 0, "Geht die App zu, enden auch die Philosophen");
+        }
+
+        // Vorführung mit Autopilot (VIB-40): Ablauf lesen, Fehler melden, Leertaste und Escape, der ganze eingebaute Ablauf.
+        private static void PresentationChecks(string output)
+        {
+            string error;
+            Autopilot show = Autopilot.Parse(Autopilot.Show, out error);
+            Check(show != null && show.Slides.Count > 10, "Der eingebaute Ablauf lässt sich lesen" + (error == null ? "" : ": " + error));
+            int inner = Math.Min(T.Size.Caption, screen.Width - 2 * T.Space.XXL) - 2 * T.Space.L;
+            bool fits = true;
+            for (int i = 0; i < show.Slides.Count; i++)
+                if (FilesWindow.Wrap(Fonts.Body, show.Slides[i].Text, inner).Count > Autopilot.TextLines) { fits = false; Console.WriteLine("Zu lang: " + show.Slides[i].Title); }
+            Check(fits, "Jede Erklärung des eingebauten Ablaufs passt in zwei Zeilen");
+            Check(Autopilot.Parse("klick dock terminal", out error) == null && error.StartsWith("Zeile 1: Zuerst kommt"), "Vor der ersten Handlung muss ein Schritt stehen");
+            Check(Autopilot.Parse("schritt A\n\nklick dock nirgends", out error) == null && error == "Zeile 3: Unbekannte App 'nirgends'.", "Ein unbekanntes Ziel meldet die Zeile");
+            Check(Autopilot.Parse("schritt A\nziehe titel terminal rand links", out error) == null && error.Contains("nach"), "ziehe braucht ein nach");
+            Check(Autopilot.Parse("schritt A\nwarte x", out error) == null && Autopilot.Parse("schritt A\ntaste hupe", out error) == null, "warte und taste prüfen ihr Argument");
+
+            desktop.Open(Icons.Terminal);
+            Settle();
+            OS.Shell.Clear();
+            OS.Shell.Execute("vorfuehrung 99");
+            Check(Last().Style == LineStyle.Error && Last().Text == "Die Vorführung hat nur " + show.Slides.Count + " Schritte.", "vorfuehrung lehnt einen Schritt ab, den es nicht gibt");
+
+            // Leertaste mitten im Schritt: Der Rest geschieht sofort. Escape beendet.
+            Type("vorfuehrung 2\n");
+            Play(100);
+            Autopilot pilot = desktop.Pilot;
+            Check(pilot != null && pilot.Index == 1 && !pilot.Waiting, "vorfuehrung 2 beginnt beim zweiten Schritt, der Autopilot fährt los");
+            Type(" ");
+            Play(2000);
+            Check(pilot.Waiting, "Leertaste mitten im Schritt erledigt den Rest sofort");
+            int dockHeight = T.Size.DockIcon + T.Space.S + T.Space.M, dockY = screen.Height - dockHeight - T.Space.S;
+            int panelY = dockY - T.Space.M - Autopilot.PanelHeight;
+            Check(desktop.Active is TerminalWindow && desktop.Active.Snapped == Window.EdgeLeft && desktop.Active.Y + desktop.Active.Height <= panelY - T.Space.S,
+                "Der Autopilot zieht Fenster an den Rand, angedockte enden über der Tafel");
+            desktop.OnMouse(300, 300, false);
+            Play(100);
+            Check(desktop.PointerX == 300 && desktop.PointerY == 300, "Wartet der Autopilot, übernimmt die echte Maus");
+            Press(Key.Escape);
+            Play(500);
+            Check(desktop.Pilot == null && desktop.Active.Y + desktop.Active.Height == dockY - T.Space.S, "Escape beendet die Vorführung, angedockte Fenster reichen wieder bis zum Dock");
+
+            // Ein Befehl, während ein anderes Fenster vorn ist: Der Autopilot klickt erst die Titelleiste des Terminals an. Ist
+            // sie ganz verdeckt (Aktivität vergrößert), holt er es über das Dock.
+            Autopilot focus = Autopilot.Parse("schritt Fokus\nklick dock aktivitaet\nbefehl echo fokus\nklick titel aktivitaet\nklick zoomen aktivitaet\n"
+                + "warte 0.5\nbefehl echo dock\nklick dock aktivitaet\nklick zoomen aktivitaet\nwarte 0.5\nbefehl clear", out error);
+            Autopilot.Request(focus);
+            Play(100);
+            for (int i = 0; i < 300 && desktop.Pilot == focus && !focus.Waiting; i++) Play(50);
+            Check(OS.Shell.History.Contains("echo fokus"), "Ein Befehl holt erst das Terminal nach vorn, auch wenn ein anderes Fenster aktiv ist");
+            Check(OS.Shell.History.Contains("echo dock") && focus.Missed == 0 && focus.Waiting && desktop.Active is TerminalWindow,
+                "Ist das Terminal ganz verdeckt, holt der Autopilot es über das Dock");
+            Press(Key.Escape);
+            Play(500);
+
+            // Der ganze eingebaute Ablauf in Echtzeit, die Leertaste immer, wenn ein Schritt fertig ist.
+            OS.Shell.Clear();
+            Type("vorfuehrung\n");
+            Play(100);
+            pilot = desktop.Pilot;
+            Check(pilot != null && pilot.Index == 0 && pilot.Waiting, "vorfuehrung beginnt mit dem ersten Schritt und wartet auf die Leertaste");
+            Shot(output, "vorfuehrung-start");
+            desktop.OnMouse(301, 301, true);
+            Play(100);
+            Check(desktop.Active is TerminalWindow, "Ein echter Klick, während der Autopilot wartet, geht an die Oberfläche");
+            desktop.OnMouse(301, 301, false);
+            int presses = 0;
+            bool shot = false;
+            while (desktop.Pilot != null && presses < 3 * show.Slides.Count)
+            {
+                Play(50);
+                if (desktop.Pilot == null || !pilot.Waiting) continue;
+                if (pilot.Slides[pilot.Index].Title == "Deadlock" && !shot)
+                {
+                    shot = true;
+                    Check(desktop.Active is PhilosophersWindow && ((PhilosophersWindow)desktop.Active).Cycle.Count == DiningTable.Seats,
+                        "In der Vorführung entsteht der Deadlock am Tisch");
+                    Shot(output, "vorfuehrung");
+                }
+                Type(" ");
+                presses++;
+            }
+            Check(desktop.Pilot == null && presses == show.Slides.Count && shot, "Die Vorführung läuft bis zum Ende durch, je Schritt eine Leertaste");
+            Check(pilot.Missed == 0, "Jedes Ziel des eingebauten Ablaufs war da, als der Autopilot es brauchte (" + pilot.Missed + " fehlten)");
+            Check(Shown("ps") && OS.Shell.History.Contains("kill $uhr") && !OS.Shell.Busy, "Die Befehle der Vorführung kamen im Terminal an");
+            Check(!OS.Locks.Banker, "Am Ende schaltet die Vorführung den Banker-Algorithmus wieder aus");
+            desktop.Open(Icons.Philosophers);
+            Settle();
+            Click(ControlX(desktop.Active, Window.CloseButton), desktop.Active.Y + T.Size.TitleBar / 2);
+            Settle();
         }
 
         private static int Heading(Surface s, string text, int x, int y)

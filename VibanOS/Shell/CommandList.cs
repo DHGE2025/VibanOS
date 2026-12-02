@@ -125,6 +125,7 @@ namespace VibanOS.Cli
             // Skripte (VIB-28)
             shell.Register(new ShCommand());
             shell.Register(new SleepCommand());
+            shell.Register(new PresentationCommand());
             shell.Register(new SetCommand());
 
             // Netzwerk (VIB-23)

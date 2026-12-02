@@ -9,6 +9,8 @@ Ablauf für die Präsentation, etwa 13 Minuten. Jeder Block nennt die Befehle in
 
 Wer nicht tippen will oder wenn die Zeit knapp wird: `sh demo.sh` führt Nutzer, Dateisystem, Prozesse, Speicher, Treiber, Systemaufrufe und Interrupts in weniger als einer Minute selbst vor (siehe Block 8).
 
+Ganz ohne Tippen geht es mit `vorfuehrung`: Ein Autopilot bedient VibanOS wie eine Präsentation, die Leertaste startet den nächsten Schritt, unten steht die Erklärung dazu (siehe [Autopilot](#autopilot)).
+
 ## Vorbereitung
 
 1. Im Ordner `VibanOS/` bauen und mit Netzwerkkarte und umschaltbarer Grafik starten:
@@ -120,6 +122,10 @@ Sagen: Gefunden wird der Deadlock mit der Reduktion des Betriebsmittelgraphen. M
 
 Wenn Zeit ist: `banker on`, `deadlock demo`, ein paarmal `ps` (der zweite wartet, bis der erste fertig ist), `banker off`.
 
+Anschaulicher zeigt es die App Philosophen im Dock: fünf Prozesse an einem Tisch, die Gabeln sind Betriebsmittel. „Deadlock erzwingen“ lässt jeden zur linken Gabel greifen, der Tisch wird rot, und `deadlock check` im Terminal findet denselben Zyklus. „Auflösen“ beendet einen, die anderen essen weiter. Mit dem Schalter „Banker-Algorithmus“ entsteht beim nächsten „Deadlock erzwingen“ keiner: Einer bekommt seine Gabel nicht, obwohl sie frei ist.
+
+![Deadlock am Tisch der Philosophen](design/philosophen-deadlock.png)
+
 ## 7. Treiber, Systemaufrufe, Interrupts, Netzwerk (1,5 Minuten)
 
 ```
@@ -147,6 +153,45 @@ sh demo.sh
 Zeigen: Das eingebaute Skript zählt herunter und führt die Teile von vorn noch einmal selbst vor, jeder Befehl erscheint wie getippt. In der Eingabezeile steht, in welcher Zeile es ist. Danach F8 drücken (Sitzung sperren), entsperren, zum Schluss `shutdown`.
 
 Sagen: Skripte kennen Variablen, `if`, `for` und `sleep`, und sie laufen in Schritten, sodass die Oberfläche bedienbar bleibt. Escape bricht ab. `sh -p demo.sh` zeigt den Text. → [Skripte](skripte.html)
+
+## Autopilot
+
+`vorfuehrung` startet die eingebaute Vorführung in 15 Schritten: Oberfläche, Shell und Pipes, Dateisystem und Rechte, Nutzer, Prozesse, Kontextwechsel, Speicher, die Philosophen mit Deadlock, Auflösen und Banker-Algorithmus, Interrupts, Netzwerk. Der Mauszeiger fährt flüssig zu seinen Zielen und klickt, Befehle erscheinen im Terminal, als würden sie getippt. Unten steht eine Tafel mit Überschrift, Erklärung und Fortschritt. Am Ende beendet sie die gestarteten Prozesse und schaltet den Banker-Algorithmus wieder aus, die App Philosophen bleibt im Dock.
+
+![Vorführung mit Autopilot](design/vorfuehrung.png)
+
+| Taste | Wirkung |
+| -- | -- |
+| Leertaste, Pfeil rechts oder runter, Bild ab, Eingabe | nächster Schritt. Mitten in einem Schritt: den Rest sofort erledigen |
+| Escape | Vorführung beenden |
+| Maus bewegen | Solange der Autopilot auf die Leertaste wartet, übernimmt die echte Maus. Der nächste Schritt fährt von dort los |
+
+Ein Presenter mit Weiter-Taste funktioniert also auch. `vorfuehrung 9` beginnt beim neunten Schritt (den Philosophen), `vorfuehrung mein.txt` liest einen eigenen Ablauf. Liegt im aktuellen Ordner eine Datei `vorfuehrung.txt`, geht sie dem eingebauten Ablauf vor. Mit dem Netzwerk-Schritt am besten mit `--nic e1000e` starten, sonst meldet `ping` nur, dass es keine Karte gibt.
+
+Eine Ablaufdatei hat eine Anweisung je Zeile, `#` leitet einen Kommentar ein:
+
+| Anweisung | Wirkung |
+| -- | -- |
+| `schritt <Überschrift>` | neuer Schritt. Alles darunter gehört zu ihm |
+| `text <Erklärung>` | Erklärung auf der Tafel, mehrere Zeilen werden verbunden. Es passen zwei Zeilen |
+| `zeige <ziel>` | Zeiger zum Ziel fahren |
+| `klick <ziel>` | hinfahren und klicken |
+| `ziehe <ziel> nach <ziel>` | mit gedrückter Taste von einem Ziel zum anderen |
+| `tippe <text>` | Text tippen, wohin gerade die Tastatur geht |
+| `befehl <text>` | Terminal nach vorn holen, Befehl tippen, Eingabe drücken und warten, bis er fertig ist |
+| `taste <name>` | eine Taste: `enter`, `escape`, `tab`, `leertaste`, `links`, `rechts`, `hoch`, `runter`, `entf` |
+| `warte <sekunden>` | warten, auch `0.5` |
+
+Ziele: `dock <app>`, `titel <app>`, `schliessen <app>`, `minimieren <app>`, `zoomen <app>`, `knopf <app> <name>`, `rand links|rechts|oben|unten`, `mitte`. Apps heißen wie im Dock, klein und ohne Umlaute: `dateien`, `terminal`, `editor`, `aktivitaet`, `einstellungen`, `info`, `philosophen`. Knöpfe der App Philosophen: `deadlock`, `aufloesen`, `banker`. Ein Fehler in der Datei meldet die Zeile, bevor etwas passiert.
+
+```
+schritt Prozesse
+text Jeder Prozess hat einen eigenen Stack. Die Aktivitätsanzeige zählt mit.
+klick dock aktivitaet
+ziehe titel aktivitaet nach rand rechts
+befehl start counter
+warte 1
+```
 
 ## Wenn etwas schiefgeht
 

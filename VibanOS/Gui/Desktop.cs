@@ -183,6 +183,23 @@ namespace VibanOS.Gui
         private int lastSecond = -1, lastMinute = -1;
         private bool wasLocked = true;
 
+        // Die Vorführung (VIB-40), solange sie läuft. Dazu die letzte Meldung der echten Maus: Steht der Autopilot und
+        // wartet auf die Leertaste, übernimmt sie, sobald sie sich bewegt.
+        private Autopilot pilot;
+        private int realX = -1, realY = -1;
+        private bool realDown;
+
+        /// <summary>Die laufende Vorführung oder null.</summary>
+        public Autopilot Pilot { get { return pilot; } }
+
+        /// <summary>Wo der Mauszeiger steht.</summary>
+        public int PointerX { get { return mouseX; } }
+        public int PointerY { get { return mouseY; } }
+
+        /// <summary>Größe des Schreibtischs in Punkten.</summary>
+        public int Width { get { return scene.Width; } }
+        public int Height { get { return scene.Height; } }
+
         public Desktop(int width, int height)
         {
             login.Clock = () => Clock(); // auch eine später eingesetzte Uhr (Selbsttest) gilt für die Anmeldung
@@ -213,19 +230,34 @@ namespace VibanOS.Gui
             wallpaper = new Surface(width, height);
             scene = new Surface(width, height);
             Wallpaper.Render(wallpaper);
+            Relayout(false);
+            drawnX = drawnY = -1;
+            OS.Changed = true;
+        }
+
+        // Alle Fenster der Apps zurück auf den Schirm, auch minimierte. Vergrößerte und angedockte füllen ihre Fläche neu,
+        // mit animate gleiten sie dorthin (Vorführung beginnt oder endet).
+        private void Relayout(bool animate)
+        {
             for (int i = 0; i < apps.Length; i++)
             {
                 Window w = apps[i];
                 if (w == null) continue;
                 if (w.Zoomed || w.Snapped != 0)
                 {
-                    if (w.Zoomed) ZoomArea(out w.X, out w.Y, out w.Width, out w.Height);
-                    else SnapArea(w.Snapped, out w.X, out w.Y, out w.Width, out w.Height);
+                    int x, y, width, height;
+                    if (w.Zoomed) ZoomArea(out x, out y, out width, out height);
+                    else SnapArea(w.Snapped, out x, out y, out width, out height);
+                    if (animate && IndexOf(w) >= 0)
+                    {
+                        Cancel(w);
+                        transitions.Add(new Transition(w, Motion.Zoom, Clock(), w == Active, x, y, width, height));
+                    }
+                    else { w.X = x; w.Y = y; w.Width = width; w.Height = height; }
                     Keep(ref w.NormalX, ref w.NormalY, w.NormalWidth); // auch die Größe davor muss auf den Schirm passen
                 }
                 else Place(w, w.X, w.Y);
             }
-            drawnX = drawnY = -1;
             OS.Changed = true;
         }
 
@@ -247,14 +279,22 @@ namespace VibanOS.Gui
             if (y < T.Size.MenuBar) y = T.Size.MenuBar;
         }
 
-        // Die Fläche, die der grüne Knopf füllt: zwischen Menüleiste und Dock.
+        // Die Fläche, die der grüne Knopf füllt: zwischen Menüleiste und Dock. Während der Vorführung endet sie über ihrer
+        // Tafel, damit die Erklärung nichts verdeckt, was gerade passiert.
         private void ZoomArea(out int x, out int y, out int width, out int height)
         {
             x = T.Space.S;
             y = T.Size.MenuBar + T.Space.S;
             width = scene.Width - 2 * T.Space.S;
-            height = DockY - T.Space.S - y;
+            height = AreaBottom - y;
         }
+
+        // Unterkante der Fläche für Fenster.
+        private int AreaBottom { get { return (pilot != null ? PanelY : DockY) - T.Space.S; } }
+
+        // Tafel der Vorführung: über dem Dock, so breit wie T.Size.Caption, auf schmalen Bildschirmen schmaler.
+        private int PanelWidth { get { return Math.Min(T.Size.Caption, scene.Width - 2 * T.Space.XXL); } }
+        private int PanelY { get { return DockY - T.Space.M - Autopilot.PanelHeight; } }
 
         // Der Teil der Zoom-Fläche, an den ein Fenster andockt (Window.Edge*): ein Rand die Hälfte, eine Ecke ein Viertel.
         // Zwischen den Teilen Abstand S wie am Rand.
@@ -292,7 +332,22 @@ namespace VibanOS.Gui
         /// <summary>Das vorderste Fenster. Es bekommt die Tastatur. null, wenn keines offen ist.</summary>
         public Window Active { get { return windows.Count > 0 ? windows[windows.Count - 1] : null; } }
 
+        /// <summary>Eine Taste der echten Tastatur. Während der Vorführung gehört sie dem Autopiloten (Leertaste, Escape).</summary>
         public void OnKey(Key key, char c)
+        {
+            if (pilot != null && !Locked && !SessionLocked)
+            {
+                lastInput = Clock();
+                pilot.OnKey(key, c);
+                if (pilot.Finished) EndPilot();
+                OS.Changed = true;
+                return;
+            }
+            Input(key, c);
+        }
+
+        /// <summary>Eine Taste, wie sie die Fenster bekommen. Der Autopilot tippt hierüber.</summary>
+        internal void Input(Key key, char c)
         {
             lastInput = Clock();
             if (screenSaver) { WakeSaver(); return; }
@@ -346,7 +401,22 @@ namespace VibanOS.Gui
             Redraw();
         }
 
+        /// <summary>
+        /// Die echte Maus, je Durchlauf der Kernel-Schleife. Während der Vorführung führt der Autopilot den Zeiger. Wartet er
+        /// auf die Leertaste, übernimmt die Maus, sobald sie sich bewegt, und er fährt beim nächsten Schritt von dort los.
+        /// </summary>
         public void OnMouse(int x, int y, bool down)
+        {
+            bool changed = x != realX || y != realY || down != realDown;
+            realX = x;
+            realY = y;
+            realDown = down;
+            if (pilot != null && (!changed || !pilot.Waiting)) return;
+            Pointer(x, y, down);
+        }
+
+        /// <summary>Zeiger an diese Stelle, Taste gedrückt oder nicht. Der Autopilot bewegt die Maus hierüber.</summary>
+        internal void Pointer(int x, int y, bool down)
         {
             bool pressed = down && !mouseDown;
             if (x != mouseX || y != mouseY || down != mouseDown)
@@ -573,20 +643,23 @@ namespace VibanOS.Gui
             else if (icon == Icons.Editor) { w = new EditorWindow(); name = "editor"; }
             else if (icon == Icons.Activity) { w = new ActivityWindow(); name = "aktivität"; }
             else if (icon == Icons.Settings) { w = new SettingsWindow(); name = "optionen"; } // ps zeigt Namen bis 10 Zeichen
+            else if (icon == Icons.Philosophers) { w = new PhilosophersWindow(); name = "philo"; }
             else { w = new AboutWindow(); name = "info"; }
             // Jede offene App ist ein Prozess, sonst fehlt sie in ps und in der Aktivitätsanzeige.
             w.Process = OS.Processes.Start(new AppProcess(name));
             // Neue Fenster leicht versetzt, damit sie sich nicht genau überdecken. Das Terminal steht vorn,
             // Dateien (ganz links im Dock) bekommt den letzten Platz. Der Editor kam später dazu (VIB-29): Er steht links
             // oben vor allen, damit die übrigen ihre Plätze behalten und er nicht genau über Dateien aufgeht.
-            int slot = icon == Icons.Files ? 4 : icon == Icons.Editor ? -1 : icon > Icons.Editor ? icon - Icons.Terminal - 1 : icon - Icons.Terminal;
+            // Philosophen kam noch später (VIB-41) und steht wie das Terminal in der Mitte, es ist groß.
+            int slot = icon == Icons.Files ? 4 : icon == Icons.Editor ? -1 : icon == Icons.Philosophers ? 0
+                : icon > Icons.Editor ? icon - Icons.Terminal - 1 : icon - Icons.Terminal;
             w.X = (scene.Width - w.Width) / 2 + (slot - 1) * T.Space.XXL * 3;
             w.Y = T.Size.MenuBar + T.Space.XL + slot * T.Space.XXL;
             // Auf einem kleinen Bildschirm bleiben Fensterknöpfe und Zeilenanfänge sichtbar.
             if (w.X + w.Width > scene.Width - T.Space.M) w.X = scene.Width - T.Space.M - w.Width;
             if (w.X < T.Space.M) w.X = T.Space.M;
-            // Und nach unten: Ein hohes Fenster reichte sonst unter das Dock, sein Fuß wäre verdeckt.
-            if (w.Y + w.Height > DockY - T.Space.S) w.Y = DockY - T.Space.S - w.Height;
+            // Und nach unten: Ein hohes Fenster reichte sonst unter das Dock oder die Tafel der Vorführung, sein Fuß wäre verdeckt.
+            if (w.Y + w.Height > AreaBottom) w.Y = AreaBottom - w.Height;
             if (w.Y < T.Size.MenuBar + T.Space.S) w.Y = T.Size.MenuBar + T.Space.S;
             apps[icon] = w;
             windows.Add(w);
@@ -602,6 +675,7 @@ namespace VibanOS.Gui
 
         private void Close(Window w)
         {
+            w.Closed();
             if (w.Process != null) OS.Processes.Kill(w.Process.Id);
             w.Process = null;
             int icon = IconOf(w);
@@ -709,6 +783,15 @@ namespace VibanOS.Gui
                 EditorWindow editor = apps[Icons.Editor] as EditorWindow;
                 if (editor != null) editor.OpenPath(edit);
             }
+            // Die Vorführung: startet auf Anfrage des Befehls vorfuehrung, endet beim Abmelden oder Sperren.
+            Autopilot asked = Autopilot.TakeRequest();
+            if (asked != null && !Locked && !SessionLocked) StartPilot(asked);
+            if (pilot != null && (Locked || SessionLocked)) EndPilot();
+            if (pilot != null)
+            {
+                if (pilot.Run(this, ms)) OS.Changed = true;
+                if (pilot.Finished) EndPilot();
+            }
             if (Locked && login.LockExpired(now)) OS.Changed = true;
             if (!wasLocked && Locked) login.Appear();
             if (Locked && login.NeedsFrame(ms)) OS.Changed = true;
@@ -729,7 +812,7 @@ namespace VibanOS.Gui
                 }
                 Redraw();
             }
-            if (!Locked && !SessionLocked && Settings.SaverMinutes > 0 && ms - lastInput >= Settings.SaverMinutes * 60000L)
+            if (!Locked && !SessionLocked && pilot == null && Settings.SaverMinutes > 0 && ms - lastInput >= Settings.SaverMinutes * 60000L)
                 LockSession(true);
             if (SessionLocked && !screenSaver && (lockScreen.LockExpired(now) || lockScreen.NeedsFrame(ms)))
                 OS.Changed = true;
@@ -741,6 +824,9 @@ namespace VibanOS.Gui
                 if (transitions[i].Done(ms)) transitions.RemoveAt(i);
                 OS.Changed = true;
             }
+            // Fenster, die sich öfter als einmal je Sekunde ändern (Philosophen).
+            for (int i = 0; !Locked && !SessionLocked && i < windows.Count; i++)
+                if (windows[i].Tick(ms)) OS.Changed = true;
 
             // Als bewegt gilt auch ein Zeiger, der anders aussehen soll, als er auf dem Bildschirm steht (Größe umgeschaltet):
             // Er liegt nur auf front und geht in keine Kachel ein, sein Ausschnitt muss also eigens an den Bildschirm.
@@ -832,6 +918,94 @@ namespace VibanOS.Gui
             for (int i = 0; i < transitions.Count; i++)
                 if (!transitions[i].Incoming) transitions[i].Draw(scene, ms);
             if (systemMenu) DrawSystemMenu();
+            if (pilot != null)
+            {
+                pilot.DrawPanel(scene, (scene.Width - PanelWidth) / 2, PanelY, PanelWidth);
+                pilot.DrawRipple(scene);
+            }
+        }
+
+        private void StartPilot(Autopilot p)
+        {
+            systemMenu = false;
+            pilot = p;
+            Relayout(true);
+        }
+
+        private void EndPilot()
+        {
+            pilot = null;
+            Relayout(true);
+        }
+
+        // ---- Ziele für den Autopiloten ----
+
+        /// <summary>
+        /// Wo ein Ziel der Vorführung auf dem Bildschirm liegt (Autopilot.Parse beschreibt sie). false: Es ist gerade nicht
+        /// zu sehen, etwa weil die App zu ist.
+        /// </summary>
+        internal bool Locate(string[] t, out int x, out int y)
+        {
+            x = y = 0;
+            if (t.Length == 1 && t[0] == "mitte") { x = scene.Width / 2; y = scene.Height / 2; return true; }
+            if (t.Length == 2 && t[0] == "rand")
+            {
+                // So nah am Rand, dass ein gezogenes Fenster andockt (SnapEdgesAt), aber nicht an einer Ecke.
+                int inside = T.Size.SnapEdge / 2;
+                if (t[1] == "links") { x = inside; y = scene.Height / 2; }
+                else if (t[1] == "rechts") { x = scene.Width - 1 - inside; y = scene.Height / 2; }
+                else if (t[1] == "oben") { x = scene.Width / 2; y = inside; }
+                else { x = scene.Width / 2; y = scene.Height - 1 - inside; }
+                return true;
+            }
+            int icon = t.Length >= 2 ? Icons.Named(t[1]) : -1;
+            if (icon < 0) return false;
+            if (t[0] == "dock")
+            {
+                x = DockX + T.Space.S + icon * (T.Size.DockIcon + T.Space.M) + T.Size.DockIcon / 2;
+                y = DockY + T.Space.S + T.Size.DockIcon / 2;
+                return true;
+            }
+            Window w = apps[icon];
+            if (w == null || IndexOf(w) < 0) return false;
+            if (t[0] == "titel") return VisibleTitle(w, out x, out y);
+            if (t[0] == "knopf") return t.Length == 3 && w.Target(t[2], out x, out y);
+            int button = t[0] == "schliessen" ? Window.CloseButton : t[0] == "minimieren" ? Window.MinimizeButton : Window.ZoomButton;
+            x = w.X + T.Space.M + button * (T.Size.Control + T.Size.ControlGap) + T.Size.Control / 2;
+            y = w.Y + T.Size.TitleBar / 2;
+            return true;
+        }
+
+        /// <summary>
+        /// Wohin der Autopilot klickt, um das Terminal nach vorn zu holen: auf seine Titelleiste, wo sie frei liegt, sonst
+        /// (oder mit dock) auf sein Symbol im Dock. false: Es ist schon vorn.
+        /// </summary>
+        internal bool TerminalTarget(bool dock, out int x, out int y)
+        {
+            x = y = 0;
+            if (Active is TerminalWindow) return false;
+            Window w = apps[Icons.Terminal];
+            if (!dock && w != null && IndexOf(w) >= 0 && VisibleTitle(w, out x, out y)) return true;
+            return Locate(new[] { "dock", "terminal" }, out x, out y);
+        }
+
+        // Ein Punkt auf der Titelleiste, den kein anderes Fenster verdeckt und der keinen Fensterknopf trifft. Erst die Mitte,
+        // dann nach links und rechts in Vierteln und Achteln.
+        private bool VisibleTitle(Window w, out int x, out int y)
+        {
+            y = w.Y + T.Size.TitleBar / 2;
+            int[] eighths = { 4, 2, 6, 1, 3, 5, 7 };
+            int k = IndexOf(w);
+            for (int i = 0; i < eighths.Length; i++)
+            {
+                x = w.X + w.Width * eighths[i] / 8;
+                if (x < 0 || x >= scene.Width || y < T.Size.MenuBar || w.ControlAt(x, y) >= 0) continue;
+                bool covered = false;
+                for (int j = k + 1; j < windows.Count && !covered; j++) covered = windows[j].Contains(x, y);
+                if (!covered) return true;
+            }
+            x = 0;
+            return false;
         }
 
         // Die Fläche, an die das gezogene Fenster beim Loslassen andockt: durchscheinend in der Akzentfarbe, unter dem Fenster.

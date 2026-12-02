@@ -2,6 +2,7 @@ using System.Collections.Generic;
 using System.IO;
 using VibanOS.Core;
 using VibanOS.FileSystem;
+using VibanOS.Gui;
 using VibanOS.Interrupts;
 using VibanOS.Users;
 
@@ -320,6 +321,64 @@ namespace VibanOS.Cli.Commands
             for (int i = 0; i < UserManager.AllPermissions.Length; i++)
                 if (OS.Users.HasPermission(user, UserManager.AllPermissions[i])) return true;
             return false;
+        }
+    }
+
+    /// <summary>
+    /// Startet die Vorführung mit Autopilot (VIB-40): Leertaste für den nächsten Schritt, Escape beendet. Ohne Datei nimmt
+    /// sie den eingebauten Ablauf, eine Datei vorfuehrung.txt im aktuellen Ordner geht vor. Eine Zahl beginnt bei diesem Schritt.
+    /// </summary>
+    public class PresentationCommand : Command
+    {
+        public override string Name { get { return "vorfuehrung"; } }
+        public override string Usage { get { return "vorfuehrung [schritt] [datei]"; } }
+        public override string Description { get { return "Vorführung mit Autopilot, Leertaste: weiter, Escape: Ende"; } }
+
+        public override void Execute(string[] args, Shell shell)
+        {
+            int start = 1;
+            string file = null;
+            for (int i = 0; i < args.Length; i++)
+            {
+                int n;
+                if (int.TryParse(args[i], out n) && n > 0) start = n;
+                else if (file == null) file = args[i];
+                else { shell.Error("Aufruf: " + Usage); return; }
+            }
+            string text = Read(file, shell);
+            if (text == null) return;
+            string error;
+            Autopilot pilot = Autopilot.Parse(text, out error);
+            if (pilot == null) { shell.Error((file ?? Autopilot.FileName) + ", " + error); return; }
+            if (start > pilot.Slides.Count) { shell.Error("Die Vorführung hat nur " + pilot.Slides.Count + " Schritte."); return; }
+            pilot.Index = start - 1;
+            Autopilot.Request(pilot);
+            shell.WriteLine("Vorführung mit " + pilot.Slides.Count + " Schritten" + (file == null && text == Autopilot.Show ? "" : " aus " + (file ?? Autopilot.FileName))
+                + ". Leertaste: weiter, Escape: Ende.", LineStyle.Muted);
+        }
+
+        // Ohne Namen: vorfuehrung.txt im aktuellen Ordner, wenn es sie gibt, sonst der eingebaute Ablauf.
+        private static string Read(string file, Shell shell)
+        {
+            string name = file ?? Autopilot.FileName;
+            if (!Vfs.Available)
+            {
+                if (file == null) return Autopilot.Show;
+                shell.Error("Kein Dateisystem gefunden. Ohne geht nur der eingebaute Ablauf: vorfuehrung");
+                return null;
+            }
+            string path = Vfs.Resolve(shell.CurrentDirectory, name);
+            bool readable = Vfs.CanAccess(OS.Users.Current, path, Access.Read);
+            if (readable && File.Exists(path))
+            {
+                bool more;
+                string text = Vfs.ReadStart(path, Autopilot.MaxSize, out more);
+                if (more) { shell.Error("Der Ablauf ist zu groß, höchstens " + Autopilot.MaxSize / 1024 + " KB."); return null; }
+                return text;
+            }
+            if (file == null) return Autopilot.Show;
+            shell.Error(readable ? "Nicht gefunden: " + path : "Zugriff verweigert: " + path);
+            return null;
         }
     }
 
