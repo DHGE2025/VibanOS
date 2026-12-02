@@ -28,6 +28,7 @@ Jedes Fenster leitet von `Window` ab und zeichnet nur seinen Inhalt. Es steht zu
 | `FilesWindow` | [`Gui/FilesWindow.cs`](https://github.com/DHGE2025/VibanOS/blob/development/VibanOS/Gui/FilesWindow.cs) | App Dateien (siehe [Dateisystem](dateisystem.html)) |
 | `ActivityWindow` | [`Gui/ActivityWindow.cs`](https://github.com/DHGE2025/VibanOS/blob/development/VibanOS/Gui/ActivityWindow.cs) | Aktivitätsanzeige: Prozesse, Scheduler, Speicherrahmen |
 | `SettingsWindow`, `Settings` | [`Gui/SettingsWindow.cs`](https://github.com/DHGE2025/VibanOS/blob/development/VibanOS/Gui/SettingsWindow.cs), [`Core/Settings.cs`](https://github.com/DHGE2025/VibanOS/blob/development/VibanOS/Core/Settings.cs) | Auflösung, Akzentfarbe, Bildschirmschoner, Tastatur, großer Mauszeiger, je Nutzer in `home/<name>/settings.txt` |
+| `SnakeWindow`, `SnakeGame`, `HighScores` | [`Gui/SnakeWindow.cs`](https://github.com/DHGE2025/VibanOS/blob/development/VibanOS/Gui/SnakeWindow.cs), [`Games/`](https://github.com/DHGE2025/VibanOS/tree/development/VibanOS/Games) | Das Spiel Schlange: Fenster, Regeln und Prozess, Bestenliste |
 | `AboutWindow` | [`Gui/AboutWindow.cs`](https://github.com/DHGE2025/VibanOS/blob/development/VibanOS/Gui/AboutWindow.cs) | „Über VibanOS“ |
 | `Transition` | [`Gui/Transition.cs`](https://github.com/DHGE2025/VibanOS/blob/development/VibanOS/Gui/Transition.cs) | Animationen beim Öffnen, Schließen und Minimieren |
 | `Surface`, `Font` | [`Graphics/`](https://github.com/DHGE2025/VibanOS/tree/development/VibanOS/Graphics) | Zeichenfläche, Schrift, Vermessen der geänderten Kacheln |
@@ -37,8 +38,9 @@ Jedes Fenster leitet von `Window` ab und zeichnet nur seinen Inhalt. Es steht zu
 Für die Oberfläche gibt es keine Shell-Befehle, man bedient sie mit Maus und Tastatur:
 
 - Fenster an der Titelleiste ziehen, an einen Bildschirmrand gezogen docken sie an (Hälfte oder Viertel). Rot schließt, Gelb minimiert ins Dock, Grün vergrößert. Fenster, die mitwachsen, lassen sich an Rändern und Ecken ziehen.
-- Das Dock öffnet Dateien, Terminal, Texteditor, Aktivitätsanzeige, Systemeinstellungen, „Über VibanOS“ und die Philosophen (siehe [Synchronisation](synchronisation.html)).
+- Das Dock öffnet Dateien, Terminal, Texteditor, Aktivitätsanzeige, Systemeinstellungen, „Über VibanOS“, die Philosophen (siehe [Synchronisation](synchronisation.html)) und das Spiel Schlange.
 - `vorfuehrung` im Terminal lässt einen Autopiloten die Oberfläche bedienen, Schritt für Schritt mit der Leertaste (siehe [Vorführung](vorfuehrung.html#autopilot)).
+- Schlange: Pfeiltasten steuern, Leertaste startet und macht Pause. Eine Speicherseite bringt 10 Punkte und macht die Schlange länger. Nach je fünf Seiten erscheint kurz ein grünes `free`: 30 Punkte, und sie wird kürzer. Die besten fünf Ergebnisse stehen je Nutzer in `home/<name>/schlange.txt`.
 - F8 oder das V-Menü links in der Menüleiste sperren die Sitzung.
 - In Dateien: ein Klick wählt, ein zweiter öffnet, F2 benennt um, Entf löscht.
 
@@ -50,6 +52,7 @@ Für die Oberfläche gibt es keine Shell-Befehle, man bedient sie mit Maus und T
 4. Systemeinstellungen: Akzentfarbe ändern (gilt sofort), Tastatur auf US und zurück.
 5. Dateien öffnen, in den eigenen Ordner gehen und eine Datei ansehen.
 6. F8 drücken, mit dem Passwort entsperren.
+7. `start busy` tippen, Schlange öffnen und spielen. Zurück im Terminal zeigt `ps` den Prozess `schlange` in der Pause, `kill <pid>` schließt das Spiel.
 
 Mehr Bilder (Anmeldung, Nutzerwahl, Sperrbildschirm, Einstellungen, Dateien) stehen im [Designsheet](design/designsheet.html).
 
@@ -58,7 +61,8 @@ Mehr Bilder (Anmeldung, Nutzerwahl, Sperrbildschirm, Einstellungen, Dateien) ste
 - Die Auflösung lässt sich nur mit der VMware-Grafik von QEMU umschalten (`cosmos run --disk disk.img --nic e1000e -- -vga vmware`), sonst bleibt es bei 1280 × 720 vom Bootloader.
 - Alles wird von der CPU gezeichnet. Ein ganzes Bild kostet spürbar Zeit, deshalb das Neuzeichnen in Teilen. Laufen Prozesse, braucht jeder Durchlauf bis zu 10 ms länger, auch beim Ziehen eines Fensters.
 - Das deutsche Tastaturlayout von COSMOS 3.0.99 hat Lücken (`#` und `'` fehlen). Die Num-Taste bleibt am besten aus.
-- Kein Kopieren und Einfügen, keine Apps außer den fünf eingebauten.
+- Kein Kopieren und Einfügen, keine Apps außer den eingebauten.
+- Schlange hat keinen Ton, dafür fehlt der PC-Speaker (VIB-9).
 - Die Uhr zeigt die Zeit der VM, also Weltzeit (UTC).
 
 ## Weiterlesen

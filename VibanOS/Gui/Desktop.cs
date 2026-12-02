@@ -174,6 +174,7 @@ namespace VibanOS.Gui
         /// <summary>So lange hat Frame bisher vermessen und gezeichnet, in Einheiten von Stopwatch. Der Kernel schreibt das ins Protokoll.</summary>
         public long Measured, Painted;
         private bool mouseDown;
+        private Window lastFront; // hatte beim letzten Bild die Tastatur
         private Window dragging;
         private int dragX, dragY;
         private Window resizing;   // wird gerade an einem Rand gezogen
@@ -651,14 +652,15 @@ namespace VibanOS.Gui
             else if (icon == Icons.Activity) { w = new ActivityWindow(); name = "aktivität"; }
             else if (icon == Icons.Settings) { w = new SettingsWindow(); name = "optionen"; } // ps zeigt Namen bis 10 Zeichen
             else if (icon == Icons.Philosophers) { w = new PhilosophersWindow(); name = "philo"; }
+            else if (icon == Icons.Snake) { w = new SnakeWindow(); name = "schlange"; }
             else { w = new AboutWindow(); name = "info"; }
             // Jede offene App ist ein Prozess, sonst fehlt sie in ps und in der Aktivitätsanzeige.
-            w.Process = OS.Processes.Start(new AppProcess(name));
+            w.Process = OS.Processes.Start(w.CreateProcess(name));
             // Neue Fenster leicht versetzt, damit sie sich nicht genau überdecken. Das Terminal steht vorn,
             // Dateien (ganz links im Dock) bekommt den letzten Platz. Der Editor kam später dazu (VIB-29): Er steht links
             // oben vor allen, damit die übrigen ihre Plätze behalten und er nicht genau über Dateien aufgeht.
-            // Philosophen kam noch später (VIB-41) und steht wie das Terminal in der Mitte, es ist groß.
-            int slot = icon == Icons.Files ? 4 : icon == Icons.Editor ? -1 : icon == Icons.Philosophers ? 0
+            // Philosophen (VIB-41) und Schlange (VIB-35) kamen noch später und stehen wie das Terminal in der Mitte, sie sind groß.
+            int slot = icon == Icons.Files ? 4 : icon == Icons.Editor ? -1 : icon == Icons.Philosophers || icon == Icons.Snake ? 0
                 : icon > Icons.Editor ? icon - Icons.Terminal - 1 : icon - Icons.Terminal;
             w.X = (scene.Width - w.Width) / 2 + (slot - 1) * T.Space.XXL * 3;
             w.Y = T.Size.MenuBar + T.Space.XL + slot * T.Space.XXL;
@@ -831,7 +833,11 @@ namespace VibanOS.Gui
                 if (transitions[i].Done(ms)) transitions.RemoveAt(i);
                 OS.Changed = true;
             }
-            // Fenster, die sich öfter als einmal je Sekunde ändern (Philosophen).
+            // Wer die Tastatur verloren hat, erfährt es (Schlange macht Pause).
+            Window inFront = Locked || SessionLocked || systemMenu ? null : Active;
+            if (inFront != lastFront && lastFront != null) lastFront.Deactivated();
+            lastFront = inFront;
+            // Fenster, die sich öfter als einmal je Sekunde ändern (Philosophen, Schlange).
             for (int i = 0; !Locked && !SessionLocked && i < windows.Count; i++)
                 if (windows[i].Tick(ms)) OS.Changed = true;
 
