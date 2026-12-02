@@ -62,6 +62,7 @@ namespace VibanOS.Gui
         private bool hurry;         // Leertaste im laufenden Schritt: den Rest ohne Bewegung
         private int fromX, fromY, toX, toY, endX, endY, travel;
         private int typed, retries;
+        private long seekStart = -1; // seit wann ein Ziel fehlt, -1: keins
         private long now, shownAt;
         private bool begun;
         private long rippleAt = long.MinValue / 2;
@@ -88,7 +89,8 @@ namespace VibanOS.Gui
         /// Liest einen Ablauf, eine Anweisung je Zeile, # leitet einen Kommentar ein:
         /// schritt Überschrift · text Erklärung (mehrere Zeilen werden verbunden) · zeige Ziel · klick Ziel ·
         /// ziehe Ziel nach Ziel · tippe Text · befehl Text (tippt ins Terminal und drückt Eingabe) · taste Name · warte Sekunden.
-        /// Ziele: dock App, titel App, schliessen App, minimieren App, zoomen App, knopf App Name, rand links|rechts|oben|unten, mitte.
+        /// Ziele: dock App, titel App, schliessen App, minimieren App, zoomen App, ecke App (unten rechts, zum Größerziehen),
+        /// knopf App Name, rand links|rechts|oben|unten, mitte.
         /// null mit error, wenn eine Zeile nicht passt.
         /// </summary>
         public static Autopilot Parse(string text, out string error)
@@ -178,10 +180,10 @@ namespace VibanOS.Gui
             if (t.Length == 1 && t[0] == "mitte") return null;
             if (t.Length == 2 && t[0] == "rand")
                 return t[1] == "links" || t[1] == "rechts" || t[1] == "oben" || t[1] == "unten" ? null : "Rand ist links, rechts, oben oder unten.";
-            bool app = t.Length == 2 && (t[0] == "dock" || t[0] == "titel" || t[0] == "schliessen" || t[0] == "minimieren" || t[0] == "zoomen");
+            bool app = t.Length == 2 && (t[0] == "dock" || t[0] == "titel" || t[0] == "schliessen" || t[0] == "minimieren" || t[0] == "zoomen" || t[0] == "ecke");
             if (app || (t.Length == 3 && t[0] == "knopf"))
                 return Icons.Named(t[1]) >= 0 ? null : "Unbekannte App '" + t[1] + "'.";
-            return "Unbekanntes Ziel '" + string.Join(" ", t) + "'. Ziele: dock, titel, schliessen, minimieren, zoomen, knopf, rand, mitte.";
+            return "Unbekanntes Ziel '" + string.Join(" ", t) + "'. Ziele: dock, titel, schliessen, minimieren, zoomen, ecke, knopf, rand, mitte.";
         }
 
         private static bool KeyNamed(string name, out Key key, out char c)
@@ -304,7 +306,18 @@ namespace VibanOS.Gui
                 case Act.Drag:
                     if (stage == 0)
                     {
-                        if (!d.Locate(m.Target, out x, out y) || (m.Act == Act.Drag && !d.Locate(m.To, out endX, out endY))) { Missed++; done = true; break; }
+                        if (!d.Locate(m.Target, out x, out y) || (m.Act == Act.Drag && !d.Locate(m.To, out endX, out endY)))
+                        {
+                            // Manches Ziel erscheint erst ein Bild später (der Knopf nach der Wahl einer Zeile, eine Zeile, zu
+                            // der die Liste erst blättert). Kurz warten, dann überspringen.
+                            if (seekStart < 0) seekStart = now;
+                            if (now - seekStart < T.Motion.Seek) break;
+                            seekStart = -1;
+                            Missed++;
+                            done = true;
+                            break;
+                        }
+                        seekStart = -1;
                         Aim(d, x, y);
                         stage = 1;
                     }
@@ -470,24 +483,20 @@ namespace VibanOS.Gui
         // ---- Der eingebaute Ablauf ----
 
         /// <summary>
-        /// Die Vorführung für die Präsentation. Sie setzt eine eingerichtete Platte voraus und läuft am besten als root, frisch
-        /// gestartet: Der Blockbereich von malloc muss leer sein, sonst passen die fünf Blöcke nicht. 'vorfuehrung 3' beginnt
-        /// bei Schritt 3.
-        /// Der Ablauf ist noch offen: Die Teile der anderen Aufgaben kommen hinten dazu.
+        /// Die Vorführung für die Präsentation, etwa 10 Minuten. Sie setzt eine eingerichtete Platte voraus und läuft als
+        /// root am besten (Rechte, Prozesse anderer). 'vorfuehrung 22' beginnt bei Schritt 22 (den Philosophen).
         /// </summary>
         public const string Show =
 @"# Vorführung von VibanOS (VIB-40). Start mit 'vorfuehrung', Leertaste: weiter, Escape: Ende.
 # Eine Datei vorfuehrung.txt im aktuellen Ordner geht vor. Aufbau steht in docs/vorfuehrung.md.
-# Reihenfolge: Speicher von unten nach oben (Seiten, Blöcke, Schutz), dann der Texteditor, dann wie wir prüfen und
-# dokumentieren. Die Teile der anderen Aufgaben kommen hinten dazu.
 
 schritt Willkommen bei VibanOS
-text Ein eigenes Betriebssystem in C#, gebaut auf COSMOS 3.0 und übersetzt mit NativeAOT. Es startet in QEMU. Diese
-text Vorführung bedient es selbst, mit der Leertaste geht es weiter.
+text Ein eigenes Betriebssystem in C#, gebaut auf COSMOS 3.0 und übersetzt mit NativeAOT. Es startet in QEMU über den
+text Bootloader Limine. Diese Vorführung bedient es selbst, mit der Leertaste geht es weiter.
 
-schritt Speicher auf einen Blick
-text Rechts die Aktivitätsanzeige: Jedes Kästchen ist ein Rahmen von 4 KB im simulierten RAM von 1 MB, 256 Rahmen.
-text Farbig heißt belegt, die Farbe zeigt den Prozess.
+schritt Oberfläche
+text Fenster, Dock und Animationen zeichnet VibanOS selbst, im Stil von macOS. Neu gezeichnet wird nur, was sich ändert.
+text Ein Fenster am Bildschirmrand dockt an und füllt die Hälfte.
 klick dock aktivitaet
 warte 0.6
 ziehe titel aktivitaet nach rand rechts
@@ -495,26 +504,148 @@ warte 0.4
 ziehe titel terminal nach rand links
 warte 0.4
 
-schritt Seiten und Rahmen
-text Jeder Prozess hat eine Seitentabelle: Seite 0 liegt in Rahmen X, Seite 1 in Rahmen Y. Wir starten einen Prozess
-text und geben ihm zwei Seiten.
+schritt Fenstergröße
+text Jedes Fenster lässt sich an Rändern und Ecken größer und kleiner ziehen, dort wird der Zeiger zum Doppelpfeil.
+text Der grüne Knopf vergrößert es ganz, ein zweiter Klick holt die alte Größe zurück.
+klick dock dateien
+warte 0.6
+ziehe ecke dateien nach mitte
+warte 0.6
+klick zoomen dateien
+warte 0.8
+klick zoomen dateien
+warte 0.6
+klick schliessen dateien
+
+schritt Shell und Pipes
+text Jeder Befehl ist eine eigene Klasse. Pipes und Umleitungen verbinden sie wie unter Linux.
+befehl clear
+befehl help | wc
+befehl help | grep Speicher
+
+schritt Dateisystem und Rechte
+text Die Festplatte ist FAT. FAT kennt keine Rechte, deshalb führt VibanOS sie in einer eigenen Datei und prüft jeden
+text Zugriff an einer Stelle, im Terminal wie in der App Dateien.
+befehl clear
+befehl write notiz.txt Hallo aus VibanOS
+befehl chmod 600 notiz.txt
+befehl ls -l
+klick dock dateien
+warte 2
+klick schliessen dateien
+
+schritt Ordner kopieren und löschen
+text cp -r kopiert einen Ordner samt Inhalt, rm -r löscht ihn nach einer Rückfrage. Beides arbeitet in kleinen Schritten,
+text damit die Oberfläche bedienbar bleibt, und Escape bricht ab.
+befehl clear
+befehl mkdir projekt
+befehl write projekt/notiz.txt Hallo
+befehl cp -r projekt sicherung
+befehl ls sicherung
+befehl cp -r projekt projekt/innen
+befehl rm -r sicherung
+befehl ja
+befehl rm -r projekt
+befehl ja
+
+schritt Umbenennen und Löschen in Dateien
+text Die App Dateien benennt um und löscht, mit denselben Prüfungen wie mv und rm im Terminal. Vor dem Löschen
+text fragt sie nach, denn einen Papierkorb gibt es nicht.
+klick dock dateien
+warte 0.6
+klick knopf dateien notiz.txt
+warte 0.4
+klick knopf dateien umbenennen
+warte 0.3
+taste hoch
+tippe alt-
+warte 0.3
+taste enter
+warte 0.6
+klick knopf dateien loeschen
+warte 0.8
+taste enter
+warte 0.6
+klick schliessen dateien
+
+schritt Texteditor
+text Eine App zum Schreiben, öffnet per Doppelklick in Dateien oder mit edit im Terminal. Sichern mit Strg+S oder dem
+text Knopf, die Rechte prüft der Editor erst beim Sichern.
+befehl clear
+befehl edit vortrag.txt
+warte 1
+tippe Hallo aus dem Texteditor von VibanOS.
+warte 0.6
+klick knopf editor sichern
+warte 0.6
+klick schliessen editor
+befehl cat vortrag.txt
+befehl rm vortrag.txt
+
+schritt Skripte
+text sh führt eine Textdatei Zeile für Zeile aus, mit Variablen, if, for und sleep, ohne das System anzuhalten.
+text Eine autostart.sh im eigenen Ordner läuft bei jeder Anmeldung.
+befehl clear
+befehl echo ""for x in eins zwei drei"" > runde.sh
+befehl echo ""echo Runde \$x"" >> runde.sh
+befehl echo done >> runde.sh
+befehl cat runde.sh
+befehl sh runde.sh
+befehl echo unsinn >> runde.sh
+befehl sh runde.sh
+
+schritt Nutzer und Gruppen
+text Mehrere Nutzer mit Passwort als Hash mit Salt. Rechte hängen an Gruppen, Administratoren brauchen wie unter Linux sudo.
+text Am Anmeldebildschirm wählt man seinen Nutzer per Klick auf das Bild oder legt sich selbst an.
+befehl clear
+befehl whoami
+befehl users
+befehl groups
+befehl perms
+
+schritt Nutzer anlegen und löschen
+text Neue Nutzer kommen in die Gruppe users und haben keine Systemrechte. Auch in admin gelten sie erst mit sudo.
+text root lässt sich nicht löschen, vor dem Löschen eines Nutzers fragt VibanOS nach, sein Ordner bleibt.
+befehl clear
+befehl useradd gast
+befehl geheim123
+befehl perms gast
+befehl usermod -aG admin gast
+befehl perms gast
+befehl userdel root
+befehl userdel gast
+befehl ja
+befehl users
+
+schritt Prozesse mit eigenem Stack
+text Jeder Prozess läuft in einem eigenen Kontext mit eigenem Stack und eigenen Registern. Der Scheduler wählt reihum,
+text die Aktivitätsanzeige rechts zählt mit.
 befehl clear
 befehl start counter
 befehl zaehler=$!
-befehl alloc $zaehler 2
-befehl pagetable $zaehler
+befehl start clock
+befehl uhr=$!
+befehl ps
 
-schritt Adressübersetzung
-text Seite = Adresse / 4096, Offset = Rest, physisch = Rahmen mal 4096 plus Offset. Eine Seite, die der Prozess nicht
-text hat, löst einen Page Fault aus.
+schritt Kontextwechsel
+text Ein Prozess, der die CPU abgibt, bleibt mitten in seinem Programm stehen. context zeigt seinen Stack und die
+text gesicherten Register.
 befehl clear
-befehl translate $zaehler 0x1007
+befehl context $zaehler
+
+schritt Speicher
+text Ein simuliertes RAM von 1 MB in 256 Rahmen mit Seitentabellen. Eine Adresse wird in Schritten übersetzt, eine Seite,
+text die der Prozess nicht hat, löst einen Page Fault aus.
+befehl clear
+befehl alloc $zaehler 2
+befehl translate $zaehler 0x1010
 befehl translate $zaehler 20000
 
-schritt Rahmen freigeben
-text free gibt eine Seite zurück, ihr Rahmen ist danach wieder frei. Die Seite bleibt als nicht vorhanden in der
-text Tabelle, damit sich die Adressen der anderen Seiten nicht verschieben.
+schritt Seitentabelle und Freigeben
+text pagetable zeigt, welche Seite in welchem Rahmen liegt. free gibt eine Seite zurück, sie bleibt als nicht vorhanden
+text stehen, damit sich die Adressen der anderen Seiten nicht verschieben.
 befehl clear
+befehl pagetable $zaehler
 befehl free $zaehler 0
 befehl pagetable $zaehler
 befehl frames
@@ -525,12 +656,15 @@ text Blöcken und geben zwei davon wieder frei.
 befehl clear
 befehl strategy first
 befehl malloc 8K
+befehl a=$!
 befehl malloc 4K
 befehl b=$!
 befehl malloc 8K
+befehl c=$!
 befehl malloc 4K
 befehl d=$!
 befehl malloc 8K
+befehl e=$!
 befehl mfree $b
 befehl mfree $d
 befehl memmap
@@ -548,15 +682,19 @@ text compact schiebt die belegten Blöcke samt Inhalt zusammen. Aus zwei kleinen
 text der Block.
 befehl clear
 befehl compact
-befehl memmap
 befehl malloc 6K
+befehl f=$!
 befehl memmap
 
 schritt First, Best und Worst Fit
 text fragtest lässt alle drei Strategien dieselbe Folge von Anfragen abarbeiten. Hier gewinnt Best Fit, aber keine
-text Strategie ist immer die beste.
+text Strategie ist immer die beste. Danach geben wir alle Blöcke wieder frei.
 befehl clear
 befehl fragtest
+befehl mfree $a
+befehl mfree $c
+befehl mfree $e
+befehl mfree $f
 
 schritt Speicherschutz
 text Jede Seite hat Rechte wie bei Unix. Jeder Zugriff wird vorher geprüft: fremder Speicher und Schreiben auf eine
@@ -569,28 +707,57 @@ text memlog listet jeden abgelehnten Zugriff. Gemeinsamer Speicher heißt: zwei 
 text Rahmen, jede mit eigenen Rechten.
 befehl clear
 befehl memlog
-befehl kill $zaehler
 
-schritt Texteditor
-text Eine App zum Schreiben, öffnet per Doppelklick in Dateien oder mit edit im Terminal. Sichern mit Strg+S oder dem
-text Knopf, die Rechte prüft der Editor beim Sichern.
+schritt Die speisenden Philosophen
+text Fünf Philosophen, fünf Gabeln. Jeder Philosoph ist ein Prozess, jede Gabel ein Betriebsmittel. Essen darf nur,
+text wer beide Gabeln neben sich hat. Grün isst, gelb wartet, grau denkt.
+klick dock philosophen
+warte 3
+
+schritt Deadlock
+text Jetzt greifen alle zugleich zu ihrer linken Gabel. Jeder hält eine und wartet auf die seines Nachbarn. VibanOS
+text findet den Zyklus im Wartet-auf-Graphen.
+klick knopf philosophen deadlock
+warte 3
+
+schritt Auflösen
+text VibanOS beendet einen Prozess aus dem Zyklus und gibt seine Gabeln frei. Die anderen essen weiter.
+klick knopf philosophen aufloesen
+warte 3
+
+schritt Banker-Algorithmus
+text Mit dem Banker-Algorithmus gibt es eine Gabel nur, wenn danach noch jeder fertig werden kann. Der Deadlock entsteht
+text gar nicht erst, einer wartet etwas länger.
+klick knopf philosophen banker
+warte 0.6
+klick knopf philosophen deadlock
+warte 4
+
+schritt Interrupts und Zeit
+text Der Timer-Interrupt kommt alle 10 ms. Er ist die Uhr für sleep, uptime und das Warten der Philosophen.
+klick minimieren philosophen
 befehl clear
-befehl edit vortrag.txt
-warte 1
-tippe Hallo aus dem Texteditor von VibanOS.
-warte 0.6
-klick knopf editor sichern
-warte 0.6
-klick schliessen editor
-befehl cat vortrag.txt
+befehl interrupts
+befehl sleep 1
+befehl uptime
+
+schritt Netzwerk
+text Die Netzwerkkarte und das Protokoll bis ICMP bringt COSMOS mit. VibanOS hat eine feste Adresse und fragt QEMU mit ping.
+befehl clear
+befehl ifconfig
+befehl ping 10.0.2.2
 
 schritt Automatische Prüfung
-text Jeder Pull Request bekommt automatisch einen grünen oder roten Haken: Selbsttest mit über 690 Prüfungen ohne VM und
-text der echte COSMOS-Bau. Rot heißt: nicht mergen.
+text Jeder Pull Request bekommt automatisch einen grünen oder roten Haken: der Selbsttest ohne VM und der echte
+text COSMOS-Bau. Rot heißt: nicht mergen.
 
-schritt Dokumentation
-text Zu jedem Teil gibt es eine Themenseite mit fester Gliederung, dazu alle Befehle mit Beispielen und diesen Ablauf.
-text Alles unter vibanos.cxdex.de.
+schritt Danke
+text Danke fürs Zuschauen. Die Doku zu jedem Teil steht unter vibanos.cxdex.de. Fragen?
+befehl clear
+befehl kill $zaehler
+befehl kill $uhr
+befehl banker off
+befehl ps
 ";
     }
 }
