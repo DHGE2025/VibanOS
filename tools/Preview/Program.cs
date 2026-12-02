@@ -1545,6 +1545,7 @@ namespace VibanOS.Preview
             Draw();
             bool small2 = screen.Pixels[(200 + 2 * 10 + 1) * screen.Width + 200 + 1] != unchecked((int)T.Color.CursorEdge);
             Check(large && small2, "Der große Mauszeiger ist doppelt so groß und lässt sich wieder ausschalten");
+            WallpaperChecks(settings, settingsFile, annaFile, output);
             ClickAt(settings.CenterOf(0));
             Click(settings.X + T.Space.M + T.Size.Control / 2, settings.Y + T.Size.TitleBar / 2);
 
@@ -2071,6 +2072,68 @@ namespace VibanOS.Preview
             try { Directory.Delete(temp, true); } catch (IOException) { } catch (UnauthorizedAccessException) { }
             Console.WriteLine(checks + " Prüfungen bestanden. Bilder liegen in " + output);
             return 0;
+        }
+
+        private static void WallpaperChecks(SettingsWindow settings, string rootFile, string annaFile, string output)
+        {
+            string rootBefore = File.ReadAllText(rootFile);
+            string annaBefore = File.Exists(annaFile) ? File.ReadAllText(annaFile) : null;
+            ClickAt(settings.CenterOf(SettingsWindow.BackgroundPage));
+            int[] first = settings.CenterOf(SettingsWindow.PickWallpaper);
+            int[] second = settings.CenterOf(SettingsWindow.PickWallpaper + 1);
+            int[] third = settings.CenterOf(SettingsWindow.PickWallpaper + 2);
+            Check(first != null && second != null && third != null, "Die Einstellungen bieten alle drei Vorschaubilder an");
+            Check(screen.Pixels[first[1] * screen.Width + first[0]] != screen.Pixels[second[1] * screen.Width + second[0]]
+                && screen.Pixels[second[1] * screen.Width + second[0]] != screen.Pixels[third[1] * screen.Width + third[0]],
+                "Die Vorschauen zeigen unterschiedliche Motive");
+
+            int sample = (T.Size.MenuBar + T.Space.XL) * screen.Width + T.Space.XS;
+            int defaultPixel = screen.Pixels[sample];
+            ClickAt(second);
+            int aurora = screen.Pixels[sample];
+            Check(Settings.Background == WallpaperStyle.Nordlicht && aurora != defaultPixel
+                && File.ReadAllText(rootFile).Contains("hintergrund=Nordlicht"), "Ein Klick ändert den Hintergrund und speichert ihn");
+            Shot(output, "einstellungen-hintergrund");
+
+            desktop.Open(Icons.Terminal);
+            Settle();
+            Type("logout\n");
+            Settle();
+            Check(OS.Users.Current == null && Settings.Background == WallpaperStyle.Abendrot,
+                "Nach der Abmeldung gilt am Anmeldebildschirm wieder der Grundwert");
+            Type("geheim\n");
+            Settle();
+            Check(OS.Users.Current.Name == "root" && Settings.Background == WallpaperStyle.Nordlicht && screen.Pixels[sample] == aurora,
+                "Die erneute Anmeldung lädt den eigenen Hintergrund und zeichnet ihn");
+
+            Type("login anna\ntopsecret\n");
+            Settle();
+            Check(OS.Users.Current.Name == "anna" && Settings.Background == WallpaperStyle.Abendrot,
+                "Ein Profil ohne Wahl übernimmt nicht den Hintergrund des vorherigen Nutzers");
+            desktop.Open(Icons.Settings);
+            Settle();
+            ClickAt(settings.CenterOf(SettingsWindow.PickWallpaper + 2));
+            Check(Settings.Background == WallpaperStyle.Tiefsee && File.ReadAllText(annaFile).Contains("hintergrund=Tiefsee")
+                && File.ReadAllText(rootFile).Contains("hintergrund=Nordlicht"), "Jeder Nutzer speichert seine eigene Auswahl");
+
+            desktop.Open(Icons.Terminal);
+            Settle();
+            Type("login root\ngeheim\n");
+            Settle();
+            Check(Settings.Background == WallpaperStyle.Nordlicht && screen.Pixels[sample] == aurora,
+                "Beim Nutzerwechsel wird der Hintergrund des richtigen Profils wiederhergestellt");
+            File.WriteAllText(rootFile, rootBefore + "hintergrund=123\n");
+            Settings.Load(OS.Users.Current);
+            Draw();
+            Check(Settings.Background == WallpaperStyle.Abendrot && screen.Pixels[sample] == defaultPixel,
+                "Ein unbekannter gespeicherter Wert ergibt den Standardhintergrund");
+
+            File.WriteAllText(rootFile, rootBefore);
+            if (annaBefore == null) File.Delete(annaFile);
+            else File.WriteAllText(annaFile, annaBefore);
+            Settings.Load(OS.Users.Current);
+            desktop.Open(Icons.Settings);
+            Settle();
         }
 
         private class BrokenDriver : Driver
@@ -3744,7 +3807,11 @@ namespace VibanOS.Preview
         // Das Designsheet als Bild: alle Tokens, gezeichnet mit der Zeichenfläche von VibanOS selbst.
         private static void DesignSheet(string dir)
         {
-            Surface s = new Surface(T.Size.ScreenWidth, T.Size.ScreenHeight);
+            const int perRow = 6, cellW = 196, cellH = 50, swatch = 36;
+            FieldInfo[] colors = typeof(T.Color).GetFields();
+            int colorRows = (colors.Length + perRow - 1) / perRow;
+            // Bei mehr als sieben Farbreihen wächst das Blatt, damit die Bausteine sichtbar bleiben.
+            Surface s = new Surface(T.Size.ScreenWidth, T.Size.ScreenHeight + Math.Max(0, colorRows - 7) * cellH);
             int left = T.Space.XXL + T.Space.L, y = T.Space.XXL;
             s.FillRect(0, 0, s.Width, s.Height, T.Color.Window);
             Icons.Draw(s, Icons.About, left, y, T.Size.DockIcon);
@@ -3754,8 +3821,6 @@ namespace VibanOS.Preview
             y += T.Size.DockIcon + T.Space.XL;
 
             y = Heading(s, "FARBEN", left, y);
-            FieldInfo[] colors = typeof(T.Color).GetFields();
-            const int perRow = 6, cellW = 196, cellH = 50, swatch = 36;
             for (int i = 0; i < colors.Length; i++)
             {
                 uint value = (uint)colors[i].GetValue(null);
@@ -3767,7 +3832,7 @@ namespace VibanOS.Preview
                 s.DrawText(Fonts.Strong, colors[i].Name, x + swatch + T.Space.S, cy + 2, T.Color.TextPrimary);
                 s.DrawText(Fonts.Caption, "#" + value.ToString("X8"), x + swatch + T.Space.S, cy + 2 + Fonts.Strong.LineHeight, T.Color.TextSecondary);
             }
-            y += (colors.Length + perRow - 1) / perRow * cellH + T.Space.L;
+            y += colorRows * cellH + T.Space.L;
 
             int column = left;
             int ty = Heading(s, "SCHRIFT", column, y);

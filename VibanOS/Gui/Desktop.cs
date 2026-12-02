@@ -182,6 +182,7 @@ namespace VibanOS.Gui
         private int resizeEdge, resizeX, resizeY, startX, startY, startWidth, startHeight;
         private int lastSecond = -1, lastMinute = -1;
         private bool wasLocked = true;
+        private WallpaperStyle paintedWallpaper;
 
         // Die Vorführung (VIB-40), solange sie läuft. Dazu die letzte Meldung der echten Maus: Steht der Autopilot und
         // wartet auf die Leertaste, übernimmt sie, sobald sie sich bewegt.
@@ -206,7 +207,13 @@ namespace VibanOS.Gui
             lockScreen.Clock = () => Clock();
             wallpaper = new Surface(width, height);
             scene = new Surface(width, height);
-            Wallpaper.Render(wallpaper);
+            PaintWallpaper();
+        }
+
+        private void PaintWallpaper()
+        {
+            paintedWallpaper = Settings.Background;
+            Wallpaper.Render(wallpaper, paintedWallpaper);
         }
 
         /// <summary>Das nächste Frame zeichnet alles neu. Der Selbsttest prüft damit, ob das stückweise Neuzeichnen dasselbe Bild ergibt.</summary>
@@ -229,7 +236,7 @@ namespace VibanOS.Gui
             transitions.Clear();
             wallpaper = new Surface(width, height);
             scene = new Surface(width, height);
-            Wallpaper.Render(wallpaper);
+            PaintWallpaper();
             Relayout(false);
             drawnX = drawnY = -1;
             OS.Changed = true;
@@ -838,6 +845,11 @@ namespace VibanOS.Gui
                 string[] rows = ResizeCursors[shape - 1];
                 cursorX -= rows[0].Length / 2 * k;
                 cursorY -= rows.Length / 2 * k;
+            }
+            if (paintedWallpaper != Settings.Background)
+            {
+                PaintWallpaper();
+                Redraw();
             }
             bool moved = cursorX != drawnX || cursorY != drawnY || Settings.LargeCursor != drawnLarge || shape != drawnShape;
             if (!OS.Changed && !moved) return false;
