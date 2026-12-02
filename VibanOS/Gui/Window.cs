@@ -41,6 +41,26 @@ namespace VibanOS.Gui
         /// <summary>Mausklick in den Inhalt (Bildschirmkoordinaten). Titelleiste und Knöpfe erledigt der Schreibtisch.</summary>
         public virtual void OnClick(int px, int py) { }
 
+        /// <summary>
+        /// Einmal je Bild vor dem Zeichnen, ms ist die Uhr der Animationen. true: Der Inhalt hat sich geändert oder bewegt
+        /// sich, das Fenster muss neu gezeichnet werden. Für Fenster, die mehr als einmal je Sekunde (Live) neu brauchen.
+        /// Zweimal mit derselben Uhr muss dasselbe Bild ergeben.
+        /// </summary>
+        public virtual bool Tick(long ms) { return false; }
+
+        /// <summary>Das Fenster ist zu (roter Knopf oder sein Prozess wurde beendet). Hier räumt es auf, was es gestartet hat.</summary>
+        public virtual void Closed() { }
+
+        /// <summary>
+        /// Mitte einer benannten Stelle im Fenster in Bildschirmkoordinaten, etwa eines Knopfs. Die Vorführung (Autopilot)
+        /// klickt darauf. false: Das Fenster kennt den Namen nicht.
+        /// </summary>
+        public virtual bool Target(string name, out int x, out int y)
+        {
+            x = y = 0;
+            return false;
+        }
+
         public bool Contains(int px, int py)
         {
             return px >= X && py >= Y && px < X + Width && py < Y + Height;

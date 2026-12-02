@@ -37,7 +37,8 @@ Jedes Fenster leitet von `Window` ab und zeichnet nur seinen Inhalt. Es steht zu
 Für die Oberfläche gibt es keine Shell-Befehle, man bedient sie mit Maus und Tastatur:
 
 - Fenster an der Titelleiste ziehen, an einen Bildschirmrand gezogen docken sie an (Hälfte oder Viertel). Rot schließt, Gelb minimiert ins Dock, Grün vergrößert. Fenster, die mitwachsen, lassen sich an Rändern und Ecken ziehen.
-- Das Dock öffnet Dateien, Terminal, Aktivitätsanzeige, Systemeinstellungen und „Über VibanOS“.
+- Das Dock öffnet Dateien, Terminal, Texteditor, Aktivitätsanzeige, Systemeinstellungen, „Über VibanOS“ und die Philosophen (siehe [Synchronisation](synchronisation.html)).
+- `vorfuehrung` im Terminal lässt einen Autopiloten die Oberfläche bedienen, Schritt für Schritt mit der Leertaste (siehe [Vorführung](vorfuehrung.html#autopilot)).
 - F8 oder das V-Menü links in der Menüleiste sperren die Sitzung.
 - In Dateien: ein Klick wählt, ein zweiter öffnet, F2 benennt um, Entf löscht.
 
