@@ -4030,11 +4030,13 @@ namespace VibanOS.Preview
             OS.Shell.Execute("vorfuehrung 99");
             Check(Last().Style == LineStyle.Error && Last().Text == "Die Vorführung hat nur " + show.Slides.Count + " Schritte.", "vorfuehrung lehnt einen Schritt ab, den es nicht gibt");
 
-            // Leertaste mitten im Schritt: Der Rest geschieht sofort. Escape beendet.
-            Type("vorfuehrung 2\n");
+            // Leertaste mitten im Schritt: Der Rest geschieht sofort. Escape beendet. Der Schritt mit den angedockten Fenstern.
+            int snap = 0;
+            while (snap < show.Slides.Count && show.Slides[snap].Title != "Fenster andocken") snap++;
+            Type("vorfuehrung " + (snap + 1) + "\n");
             Play(100);
             Autopilot pilot = desktop.Pilot;
-            Check(pilot != null && pilot.Index == 1 && !pilot.Waiting, "vorfuehrung 2 beginnt beim zweiten Schritt, der Autopilot fährt los");
+            Check(pilot != null && pilot.Index == snap && !pilot.Waiting, "vorfuehrung <n> beginnt beim Schritt n, der Autopilot fährt los");
             Type(" ");
             Play(2000);
             Check(pilot.Waiting, "Leertaste mitten im Schritt erledigt den Rest sofort");

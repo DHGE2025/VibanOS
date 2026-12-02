@@ -470,54 +470,98 @@ namespace VibanOS.Gui
         // ---- Der eingebaute Ablauf ----
 
         /// <summary>
-        /// Die Vorführung für die Präsentation, etwa 10 Minuten. Sie setzt eine eingerichtete Platte voraus und läuft als
-        /// root am besten (Rechte, Prozesse anderer). 'vorfuehrung 9' beginnt bei Schritt 9.
+        /// Die Vorführung für den Vortrag. Sie setzt eine eingerichtete Platte voraus und läuft als root am besten (Rechte,
+        /// Prozesse anderer). 'vorfuehrung 15' beginnt bei den Philosophen. Der Ablauf ist offen: Die Teile der anderen
+        /// kommen ans Ende, jeder Teil räumt hinter sich auf.
         /// </summary>
         public const string Show =
 @"# Vorführung von VibanOS (VIB-40). Start mit 'vorfuehrung', Leertaste: weiter, Escape: Ende.
 # Eine Datei vorfuehrung.txt im aktuellen Ordner geht vor. Aufbau steht in docs/vorfuehrung.md.
+# Der Ablauf ist noch offen: Die Teile der anderen kommen unten dazu, siehe Ende.
+
+# ==== Teil Antonio: Grundlage, Oberfläche, Dateien, Prozesse, Interrupts, Netzwerk, Deadlocks ====
+
+# -- Grundlage --
 
 schritt Willkommen bei VibanOS
 text Ein eigenes Betriebssystem in C#, gebaut auf COSMOS 3.0 und übersetzt mit NativeAOT. Es startet in QEMU über den
 text Bootloader Limine. Diese Vorführung bedient es selbst, mit der Leertaste geht es weiter.
 
-schritt Oberfläche
-text Fenster, Dock und Animationen zeichnet VibanOS selbst, im Stil von macOS. Neu gezeichnet wird nur, was sich ändert.
-text Ein Fenster am Bildschirmrand dockt an und füllt die Hälfte.
+schritt Grundlage auf COSMOS 3
+text COSMOS liefert Start, Treiber und Speicher, alles darüber ist VibanOS. Nur zwei Dateien sprechen mit COSMOS:
+text Kernel.cs und Hardware.cs. Der Rest ist normales C#.
+klick dock info
+warte 2.5
+klick schliessen info
+
+schritt Selbsttest und Werkstatt
+text Weil der Rest normales C# ist, prüft ein Selbsttest mit über 700 Prüfungen VibanOS auf jedem Rechner, ganz ohne VM.
+text Die Werkstatt holt, baut und startet jeden Branch mit einem Klick.
+
+# -- Oberfläche --
+
+schritt Schreibtisch und Fenster
+text Fenster, Dock und Menüleiste zeichnet VibanOS selbst, nach einem Designsheet im Stil von macOS. Öffnen, Minimieren
+text ins Dock und Zoomen sind animiert, jedes Bild rechnet aus der Uhr, wie weit die Bewegung ist.
 klick dock aktivitaet
+warte 0.8
+klick minimieren aktivitaet
+warte 0.8
+klick dock aktivitaet
+warte 0.8
+klick zoomen aktivitaet
+warte 1
+klick zoomen aktivitaet
 warte 0.6
+
+schritt Fenster andocken
+text Ein Fenster am Bildschirmrand dockt an und füllt die Hälfte. So stehen Terminal und Aktivitätsanzeige ab jetzt
+text nebeneinander.
 ziehe titel aktivitaet nach rand rechts
 warte 0.4
 ziehe titel terminal nach rand links
 warte 0.4
 
-schritt Shell und Pipes
-text Jeder Befehl ist eine eigene Klasse. Pipes und Umleitungen verbinden sie wie unter Linux.
-befehl clear
-befehl help | wc
-befehl help | grep Speicher
+schritt Bildschirm und Einstellungen
+text Die Auflösung lässt sich zur Laufzeit ändern, auf Retina-Bildschirmen zeichnet VibanOS doppelt so fein. Neu
+text gezeichnet wird nur, was sich ändert: 71 statt 5 Bilder je Sekunde.
+klick dock einstellungen
+warte 2.5
+klick schliessen einstellungen
 
-schritt Dateisystem und Rechte
-text Die Festplatte ist FAT. FAT kennt keine Rechte, deshalb führt VibanOS sie in einer eigenen Datei und prüft jeden
-text Zugriff an einer Stelle, im Terminal wie in der App Dateien.
+# -- Dateien, Rechte, Pipes --
+
+schritt App Dateien
+text Die App Dateien zeigt die FAT-Festplatte mit Ordnern und Spalten. Im Terminal kommen cp, mv, pwd und df dazu.
 befehl clear
-befehl write notiz.txt Hallo aus VibanOS
-befehl chmod 600 notiz.txt
-befehl ls -l
+befehl pwd
+befehl df
 klick dock dateien
-warte 2
+warte 2.5
 klick schliessen dateien
 
-schritt Nutzer und Gruppen
-text Mehrere Nutzer mit Passwort als Hash mit Salt. Rechte hängen an Gruppen, Administratoren brauchen wie unter Linux sudo.
+schritt Dateirechte wie Unix
+text FAT kennt keine Rechte, deshalb führt VibanOS sie in einer eigenen Datei und prüft jeden Zugriff an einer Stelle,
+text im Terminal wie in der App Dateien. Besitzer, Gruppe und drei Ziffern wie unter Linux.
 befehl clear
-befehl whoami
-befehl users
-befehl groups
+befehl write notiz.txt Hallo aus VibanOS
+befehl chmod 640 notiz.txt
+befehl ls -l
+
+schritt Pipes und Umleitung
+text Pipes und Umleitungen verbinden Befehle wie unter Linux. Kein Befehl musste dafür umgebaut werden: Die Shell
+text schneidet die Ausgabe mit und reicht sie als Eingabe weiter.
+befehl clear
+befehl help | wc
+befehl help | grep Rechte
+befehl ls -l > liste.txt
+befehl grep notiz < liste.txt
+
+# -- Prozesse und Kontextwechsel --
 
 schritt Prozesse mit eigenem Stack
-text Jeder Prozess läuft in einem eigenen Kontext mit eigenem Stack und eigenen Registern. Der Scheduler wählt reihum,
-text die Aktivitätsanzeige rechts zählt mit.
+text Jeder Prozess läuft in einem eigenen Kontext mit eigenem Stack. Auch offene Apps sind Prozesse, die
+text Aktivitätsanzeige rechts zählt alle mit.
 befehl clear
 befehl start counter
 befehl zaehler=$!
@@ -526,18 +570,42 @@ befehl uhr=$!
 befehl ps
 
 schritt Kontextwechsel
-text Ein Prozess, der die CPU abgibt, bleibt mitten in seinem Programm stehen. context zeigt seinen Stack und die
-text gesicherten Register.
+text Ein blockierter Prozess bekommt keine CPU, bis er geweckt wird. Wer die CPU abgibt, bleibt mitten im Programm
+text stehen: context zeigt seinen Stack und die gesicherten Register.
 befehl clear
+befehl block $zaehler
+befehl ps | grep counter
+befehl unblock $zaehler
 befehl context $zaehler
 
-schritt Speicher
-text Ein simuliertes RAM von 1 MB in 256 Rahmen mit Seitentabellen. Eine Adresse wird in Schritten übersetzt, eine Seite,
-text die der Prozess nicht hat, löst einen Page Fault aus.
+# -- Interrupts, Signale, Netzwerk --
+
+schritt Timer-Interrupt
+text Alle 10 ms kommt ein echter Timer-Interrupt. Verschluckt QEMU welche, zählt VibanOS sie an der CPU-Uhr nach.
+text Darauf bauen sleep, uptime und die Zeitscheiben.
 befehl clear
-befehl alloc $zaehler 2
-befehl translate $zaehler 0x1010
-befehl translate $zaehler 20000
+befehl interrupts
+befehl sleep 1
+befehl uptime
+
+schritt Signale
+text Signale halten Prozesse an, setzen sie fort oder beenden sie. kill schickt TERM: Der Prozess endet, gibt alle
+text Sperren frei, und sein Stack geht an den nächsten Prozess.
+befehl clear
+befehl signal $uhr STOP
+befehl ps | grep clock
+befehl signal $uhr CONT
+befehl kill $uhr
+befehl kill $zaehler
+
+schritt Netzwerk
+text Die Netzwerkkarte und das Protokoll bis ICMP bringt COSMOS mit. VibanOS gibt ihr eine feste Adresse und fragt
+text QEMU mit ping.
+befehl clear
+befehl ifconfig
+befehl ping 10.0.2.2
+
+# -- Deadlocks: die speisenden Philosophen --
 
 schritt Die speisenden Philosophen
 text Fünf Philosophen, fünf Gabeln. Jeder Philosoph ist ein Prozess, jede Gabel ein Betriebsmittel. Essen darf nur,
@@ -564,27 +632,18 @@ warte 0.6
 klick knopf philosophen deadlock
 warte 4
 
-schritt Interrupts und Zeit
-text Der Timer-Interrupt kommt alle 10 ms. Er ist die Uhr für sleep, uptime und das Warten der Philosophen.
-klick minimieren philosophen
+schritt Zusammenfassung
+text Grundlage, Oberfläche, Dateien und Rechte, Pipes, Kontextwechsel, Timer-Interrupt, Netzwerk und Deadlocks.
+text Der Tisch wird abgeräumt, der Banker-Algorithmus ist wieder aus.
+klick knopf philosophen banker
+warte 0.4
+klick schliessen philosophen
+warte 0.6
 befehl clear
-befehl interrupts
-befehl sleep 1
-befehl uptime
 
-schritt Netzwerk
-text Die Netzwerkkarte und das Protokoll bis ICMP bringt COSMOS mit. VibanOS hat eine feste Adresse und fragt QEMU mit ping.
-befehl clear
-befehl ifconfig
-befehl ping 10.0.2.2
-
-schritt Danke
-text Danke fürs Zuschauen. Die Doku zu jedem Teil steht unter vibanos.cxdex.de. Fragen?
-befehl clear
-befehl kill $zaehler
-befehl kill $uhr
-befehl banker off
-befehl ps
+# ==== Offen: Hier kommen die Teile von Basti, Niclas, Vicken und Finn dazu ====
+# Jeder Teil fängt mit einem Kommentar wie oben an und räumt am Ende auf (Apps zu, gestartete Prozesse beendet), damit
+# der nächste auf einem sauberen Schreibtisch beginnt.
 ";
     }
 }

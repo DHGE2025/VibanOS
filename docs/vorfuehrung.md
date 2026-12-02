@@ -156,7 +156,21 @@ Sagen: Skripte kennen Variablen, `if`, `for` und `sleep`, und sie laufen in Schr
 
 ## Autopilot
 
-`vorfuehrung` startet die eingebaute Vorführung in 15 Schritten: Oberfläche, Shell und Pipes, Dateisystem und Rechte, Nutzer, Prozesse, Kontextwechsel, Speicher, die Philosophen mit Deadlock, Auflösen und Banker-Algorithmus, Interrupts, Netzwerk. Der Mauszeiger fährt flüssig zu seinen Zielen und klickt, Befehle erscheinen im Terminal, als würden sie getippt. Unten steht eine Tafel mit Überschrift, Erklärung und Fortschritt. Am Ende beendet sie die gestarteten Prozesse und schaltet den Banker-Algorithmus wieder aus, die App Philosophen bleibt im Dock.
+`vorfuehrung` startet die eingebaute Vorführung für den Vortrag. Der Mauszeiger fährt flüssig zu seinen Zielen und klickt, Befehle erscheinen im Terminal, als würden sie getippt. Unten steht eine Tafel mit Überschrift, Erklärung und Fortschritt.
+
+Bisher steht Antonios Teil in 19 Schritten, von der Grundlage bis zu den Philosophen:
+
+| Schritte | Teil |
+| -- | -- |
+| 1 bis 3 | Willkommen, Grundlage auf COSMOS 3 (App Info), Selbsttest und Werkstatt |
+| 4 bis 6 | Schreibtisch und Fenster mit Animationen, Fenster andocken, Bildschirm und Einstellungen |
+| 7 bis 9 | App Dateien, Dateirechte wie Unix, Pipes und Umleitung |
+| 10 bis 13 | Prozesse mit eigenem Stack, Kontextwechsel, Timer-Interrupt, Signale |
+| 14 | Netzwerk |
+| 15 bis 18 | Die speisenden Philosophen: Deadlock, Auflösen, Banker-Algorithmus |
+| 19 | Zusammenfassung: Banker-Algorithmus aus, App Philosophen zu, Terminal leer |
+
+Der Ablauf ist offen: Die Teile der anderen kommen ans Ende von `Autopilot.Show` (`Gui/Autopilot.cs`), die Stelle ist dort markiert. Jeder Teil beginnt mit einem Kommentar und räumt am Ende auf (Apps zu, gestartete Prozesse beendet), damit der nächste auf einem sauberen Schreibtisch beginnt.
 
 ![Vorführung mit Autopilot](design/vorfuehrung.png)
 
@@ -166,7 +180,7 @@ Sagen: Skripte kennen Variablen, `if`, `for` und `sleep`, und sie laufen in Schr
 | Escape | Vorführung beenden |
 | Maus bewegen | Solange der Autopilot auf die Leertaste wartet, übernimmt die echte Maus. Der nächste Schritt fährt von dort los |
 
-Ein Presenter mit Weiter-Taste funktioniert also auch. `vorfuehrung 9` beginnt beim neunten Schritt (den Philosophen), `vorfuehrung mein.txt` liest einen eigenen Ablauf. Liegt im aktuellen Ordner eine Datei `vorfuehrung.txt`, geht sie dem eingebauten Ablauf vor. Mit dem Netzwerk-Schritt am besten mit `--nic e1000e` starten, sonst meldet `ping` nur, dass es keine Karte gibt.
+Ein Presenter mit Weiter-Taste funktioniert also auch. `vorfuehrung 15` beginnt beim 15. Schritt (den Philosophen), `vorfuehrung mein.txt` liest einen eigenen Ablauf. Liegt im aktuellen Ordner eine Datei `vorfuehrung.txt`, geht sie dem eingebauten Ablauf vor. Mit dem Netzwerk-Schritt am besten mit `--nic e1000e` starten, sonst meldet `ping` nur, dass es keine Karte gibt.
 
 Eine Ablaufdatei hat eine Anweisung je Zeile, `#` leitet einen Kommentar ein:
 
