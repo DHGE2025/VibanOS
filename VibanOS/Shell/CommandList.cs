@@ -50,11 +50,19 @@ namespace VibanOS.Cli
             shell.Register(new UnblockCommand());
             shell.Register(new ContextCommand());
 
+            // Scheduling (VIB-15)
+            shell.Register(new SchedCommand());
+            shell.Register(new QuantumCommand());
+            shell.Register(new NiceCommand());
+            shell.Register(new SchedStatCommand());
+            shell.Register(new SchedTestCommand());
+
             // Synchronisation und Deadlocks (VIB-8)
             shell.Register(new LocksCommand());
             shell.Register(new DeadlockCommand());
             shell.Register(new BankerCommand());
             shell.Register(new ProdconsCommand());
+
             // Nachrichten (VIB-13)
             shell.Register(new MsgCommand());
             shell.Register(new MailboxCommand());

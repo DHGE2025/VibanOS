@@ -22,7 +22,7 @@ Auch jedes offene Fenster steht als Prozess in der Liste (`AppProcess`, etwa `te
 | `Process` | [`Processes/Process.cs`](https://github.com/DHGE2025/VibanOS/blob/development/VibanOS/Processes/Process.cs) | Prozesskontrollblock: PID, Zustand, Priorität, Besitzer, Modus, Mailbox, Statistik |
 | `ProcessManager` | [`Processes/ProcessManager.cs`](https://github.com/DHGE2025/VibanOS/blob/development/VibanOS/Processes/ProcessManager.cs) | Starten, Beenden, Blockieren, Wecken, `Tick`, höchstens 64 Prozesse |
 | `Context` | [`Processes/Context.cs`](https://github.com/DHGE2025/VibanOS/blob/development/VibanOS/Processes/Context.cs) | Eigener Thread mit Stack, Übergabe der CPU (`SwitchTo`) |
-| `IScheduler`, `RoundRobinScheduler` | [`Processes/Scheduler.cs`](https://github.com/DHGE2025/VibanOS/blob/development/VibanOS/Processes/Scheduler.cs) | Austauschbare Strategie, bisher Round Robin mit Quantum |
+| `IScheduler`, `RoundRobinScheduler` | [`Processes/Scheduler.cs`](https://github.com/DHGE2025/VibanOS/blob/development/VibanOS/Processes/Scheduler.cs) | Austauschbare Strategien: FCFS, SJF, Round Robin und Prioritäten mit Alterung |
 | `CounterProcess`, `ClockProcess`, `BusyProcess` | [`Processes/DemoProcesses.cs`](https://github.com/DHGE2025/VibanOS/blob/development/VibanOS/Processes/DemoProcesses.cs) | Beispielprozesse für `start` |
 | `AppProcess` | [`Processes/AppProcess.cs`](https://github.com/DHGE2025/VibanOS/blob/development/VibanOS/Processes/AppProcess.cs) | Ein Fenster als Prozess ohne eigenes Programm |
 
@@ -38,6 +38,10 @@ Die App **Aktivitätsanzeige** im Dock zeigt dieselbe Prozessliste, den belegten
 | `block <pid>`, `unblock <pid>` | Prozess blockieren und wieder wecken |
 | `context <pid>` | Thread, Stack und gesicherte Register eines Prozesses |
 | <code>signal &lt;pid&gt; TERM&#124;STOP&#124;CONT&#124;USR1</code> | Signal schicken (siehe [Treiber und Interrupts](treiber-und-interrupts.html)) |
+| <code>sched [fcfs&#124;sjf&#124;rr&#124;prio]</code> | Strategie anzeigen oder wechseln |
+| `quantum <ticks>` | Zahl aufeinanderfolgender Auswahlen für Round Robin |
+| `nice <pid> <priorität>` | Priorität eines Prozesses setzen |
+| `schedstat`, `schedtest` | Prozesskennzahlen anzeigen oder Strategien mit gleicher fester Last vergleichen |
 | `slice [0-10]` | Zeitscheibe in Timer-Interrupts |
 
 Fremde Prozesse darf nur anfassen, wer das Recht ProcessKillAny hat (root, oder ein Administrator mit `sudo`).
@@ -75,7 +79,7 @@ Dabei zeigen: Mehrmals `ps` hintereinander, die Schritte und Ausgaben wachsen be
 ## Bekannte Einschränkungen
 
 - **Kooperativ statt präemptiv:** Ein Prozess behält die CPU, bis er `Yield()` aufruft. `slice` verlängert nur die Zeit, die er über `Yield` hinweg weiterläuft, es unterbricht ihn nicht.
-- **Nur Round Robin.** Die Priorität steht in `ps`, der Scheduler beachtet sie aber nicht. FCFS, SJF, Prioritäten und ein Vergleich der Strategien sind offen (VIB-15), ebenso ein Befehl zum Umschalten.
+- `schedstat` und `schedtest` messen Schritte der Scheduler-Schleife. Mit aktivem `slice` kann eine Auswahl mehrere `Yield`-Aufrufe umfassen. `quantum` zählt die Auswahlen, `slice` die Timer-Interrupts innerhalb einer Auswahl.
 - Nur die Beispielprozesse lassen sich starten, es gibt keine Programme von der Platte.
 - Der Wechsel zu einem Prozess dauert bis zu 10 ms, weil COSMOS ihn erst beim nächsten Interrupt vollzieht. Höchstens 64 Prozesse zugleich, beendete bleiben in der Liste, bis `kill` sie wegräumt.
 - `context` zeigt die Register nur unter COSMOS, im Selbsttest (`tools/Preview`) nicht.

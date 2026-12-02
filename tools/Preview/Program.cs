@@ -2061,6 +2061,7 @@ namespace VibanOS.Preview
             IpcChecks(output);
             Pipes();
             Network();
+            SchedulingChecks(output);
             Deadlocks(); // am Ende, damit die Prozessnummern in den Bildern davor gleich bleiben
 
             SessionLockChecks(output);
@@ -3629,6 +3630,95 @@ namespace VibanOS.Preview
             Shot(output, "ipc-sync");
 
             for (int i = OS.Processes.All.Count - 1; i >= firstTestProcess; i--) OS.Processes.Kill(OS.Processes.All[i].Id);
+            OS.Tick();
+        }
+
+        private static void SchedulingChecks(string output)
+        {
+            ProcessManager manager = OS.Processes;
+            int previousCount = manager.All.Count;
+            bool[] stopped = new bool[previousCount];
+            for (int i = 0; i < previousCount; i++)
+            {
+                stopped[i] = manager.All[i].Stopped;
+                manager.All[i].Stopped = true;
+            }
+
+            OS.Shell.Execute("sched fcfs");
+            Script first = Spawn(p => { p.Pause(); p.Pause(); });
+            Script second = Spawn(p => { });
+            OS.Tick();
+            Check(first.Steps == 1 && second.Steps == 0 && second.WaitSteps == 1, "FCFS gibt dem zuerst angekommenen Prozess die CPU");
+            manager.Block(second);
+            OS.Tick();
+            Check(second.WaitSteps == 1 && second.ResponseSteps == null, "Blockierte Zeit zählt nicht als Wartezeit");
+            manager.Unblock(second);
+            OS.Tick();
+            OS.Tick();
+            Check(first.TurnaroundSteps == 3 && first.ResponseSteps == 0 && second.TurnaroundSteps == 4
+                && second.ResponseSteps == 3 && second.WaitSteps == 2, "FCFS und die drei Zeitwerte stimmen auch nach dem Aufwecken");
+
+            OS.Shell.Execute("sched sjf");
+            Process app = manager.Start(new AppProcess("Fenster"));
+            Script longer = Spawn(p => { p.Pause(); });
+            longer.EstimatedSteps = 4;
+            Script shorter = Spawn(p => { p.Pause(); });
+            shorter.EstimatedSteps = 2;
+            OS.Tick();
+            Check(shorter.Steps == 1 && longer.Steps == 0 && app.Steps == 0, "SJF nimmt den kürzeren Auftrag vor dem früheren und dem Fenster");
+            Script newcomer = Spawn(p => { });
+            newcomer.EstimatedSteps = 1;
+            OS.Tick();
+            Check(shorter.State == ProcessState.Terminated && newcomer.Steps == 0, "SJF verdrängt einen laufenden Auftrag nicht");
+            OS.Tick();
+            Check(newcomer.State == ProcessState.Terminated && longer.Steps == 0, "SJF wählt unter den übrigen wieder den kürzesten Auftrag");
+            manager.Kill(app.Id);
+            manager.Kill(longer.Id);
+
+            OS.Shell.Execute("quantum 2");
+            OS.Shell.Execute("sched rr");
+            Check(Last().Text == "Strategie: Round Robin, RR-Quantum: 2 Schritte", "Round Robin übernimmt das zuvor gesetzte Quantum");
+            OS.Shell.Execute("quantum 0");
+            Check(Last().Style == LineStyle.Error && manager.Quantum == 2, "Ein ungültiges Quantum verändert die Einstellung nicht");
+            Process a = manager.Start(new CounterProcess());
+            Process b = manager.Start(new CounterProcess());
+            OS.Tick();
+            OS.Tick();
+            Check(a.Steps == 2 && b.Steps == 0, "Round Robin behält den Prozess bis zum Ende des Quantums");
+            OS.Tick();
+            Check(b.Steps == 1 && a.Steps == 2, "Nach der Zeitscheibe ist der nächste Prozess dran");
+
+            OS.Shell.Execute("sched prio");
+            OS.Shell.Execute("nice " + b.Id + " " + int.MaxValue);
+            OS.Shell.Execute("nice " + a.Id + " " + int.MinValue);
+            OS.Tick();
+            Check(b.Steps == 2 && b.Priority == int.MaxValue, "Prioritätsscheduling bevorzugt die größere Prioritätszahl");
+            Script lowest = Spawn(p => { });
+            lowest.Priority = int.MinValue;
+            for (int i = 0; i <= PriorityScheduler.AgeLimit + 1; i++) OS.Tick();
+            Check(lowest.State == ProcessState.Terminated && lowest.WaitSteps <= PriorityScheduler.AgeLimit + 1,
+                "Auch bei maximalem Prioritätsunterschied bekommt ein wartender Prozess die CPU");
+
+            OS.Shell.Clear();
+            OS.Shell.Execute("schedstat");
+            Check(Shown("WARTEN") && Shown("DURCHLAUF") && Shown("ANTWORT") && Shown("Durchschnitt"),
+                "schedstat zeigt die Zeiten und ihre Durchschnittswerte");
+            IScheduler active = manager.Scheduler;
+            int processCount = manager.All.Count;
+            OS.Shell.Clear();
+            OS.Shell.Execute("schedtest");
+            Check(Shown(SchedulingColumns.Row("FCFS", "6,0", "10,6", "6,0"))
+                && Shown(SchedulingColumns.Row("SJF", "2,6", "7,3", "2,6"))
+                && Shown(SchedulingColumns.Row("Round Robin", "4,6", "9,3", "2,0"))
+                && Shown(SchedulingColumns.Row("Prioritäten", "3,6", "8,3", "3,0")),
+                "schedtest berechnet die erwarteten Durchschnittswerte für die feste Last");
+            Check(manager.Scheduler == active && manager.All.Count == processCount, "Der Vergleich ändert keine laufenden Prozesse und keine Strategie");
+            Shot(output, "scheduling");
+
+            for (int i = manager.All.Count - 1; i >= previousCount; i--) manager.Kill(manager.All[i].Id);
+            for (int i = 0; i < previousCount; i++) manager.All[i].Stopped = stopped[i];
+            OS.Shell.Execute("quantum 1");
+            OS.Shell.Execute("sched rr");
             OS.Tick();
         }
 
