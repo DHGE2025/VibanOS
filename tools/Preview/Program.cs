@@ -4178,6 +4178,8 @@ namespace VibanOS.Preview
             Check(Autopilot.Parse("schritt A\n\nklick dock nirgends", out error) == null && error == "Zeile 3: Unbekannte App 'nirgends'.", "Ein unbekanntes Ziel meldet die Zeile");
             Check(Autopilot.Parse("schritt A\nziehe titel terminal rand links", out error) == null && error.Contains("nach"), "ziehe braucht ein nach");
             Check(Autopilot.Parse("schritt A\nwarte x", out error) == null && Autopilot.Parse("schritt A\ntaste hupe", out error) == null, "warte und taste prüfen ihr Argument");
+            Check(Autopilot.Parse("schritt A\nziehe ecke dateien nach mitte\nklick knopf dateien loeschen", out error) != null && Autopilot.Parse("schritt A\nklick ecke", out error) == null,
+                "ecke braucht eine App, knopf in Dateien geht");
 
             desktop.Open(Icons.Terminal);
             Settle();
@@ -4217,6 +4219,31 @@ namespace VibanOS.Preview
             Press(Key.Escape);
             Play(500);
 
+            // Fenstergröße an der Ecke (VIB-39) und Knöpfe und Zeilen der App Dateien (VIB-25) als Ziele.
+            string home = OS.Users.Current.HomeDirectory; // dort beginnt die App Dateien
+            File.WriteAllText(Path.Combine(home, "ziel.txt"), "x");
+            Autopilot files = Autopilot.Parse("schritt Dateien\nklick dock dateien\nwarte 0.6\nziehe ecke dateien nach mitte\nwarte 0.3\n"
+                + "klick knopf dateien ziel.txt\nwarte 0.3\nklick knopf dateien umbenennen\nwarte 0.3\ntaste hoch\ntippe alt-\ntaste enter\nwarte 0.3", out error);
+            desktop.Open(Icons.Files);
+            Settle();
+            Window filesWindow = desktop.Active;
+            int filesWidth = filesWindow.Width, filesHeight = filesWindow.Height;
+            Click(ControlX(filesWindow, Window.CloseButton), filesWindow.Y + T.Size.TitleBar / 2);
+            Settle();
+            Autopilot.Request(files);
+            Play(100);
+            for (int i = 0; i < 300 && desktop.Pilot == files && !files.Waiting; i++) Play(50);
+            filesWindow = desktop.Active; // Das Dock öffnet ein neues Fenster in der Grundgröße.
+            Check(files.Missed == 0 && filesWindow is FilesWindow && filesWindow.Width != filesWidth && filesWindow.Height != filesHeight,
+                "Der Autopilot zieht ein Fenster an der Ecke größer oder kleiner (" + files.Missed + " fehlten, " + filesWidth + "x" + filesHeight + " → " + filesWindow.Width + "x" + filesWindow.Height + ")");
+            Check(File.Exists(Path.Combine(home, "alt-ziel.txt")) && !File.Exists(Path.Combine(home, "ziel.txt")),
+                "Der Autopilot wählt in Dateien eine Zeile und benennt sie über den Knopf um");
+            Press(Key.Escape);
+            Play(500);
+            File.Delete(Path.Combine(home, "alt-ziel.txt"));
+            Click(ControlX(filesWindow, Window.CloseButton), filesWindow.Y + T.Size.TitleBar / 2);
+            Settle();
+
             // Der ganze eingebaute Ablauf in Echtzeit, die Leertaste immer, wenn ein Schritt fertig ist.
             OS.Shell.Clear();
             Type("vorfuehrung\n");
@@ -4248,6 +4275,13 @@ namespace VibanOS.Preview
             Check(pilot.Missed == 0, "Jedes Ziel des eingebauten Ablaufs war da, als der Autopilot es brauchte (" + pilot.Missed + " fehlten)");
             Check(Shown("ps") && OS.Shell.History.Contains("kill $uhr") && !OS.Shell.Busy, "Die Befehle der Vorführung kamen im Terminal an");
             Check(!OS.Locks.Banker, "Am Ende schaltet die Vorführung den Banker-Algorithmus wieder aus");
+            Check(!Directory.Exists(Path.Combine(home, "projekt")) && !Directory.Exists(Path.Combine(home, "sicherung")) && OS.Shell.History.Contains("cp -r projekt sicherung"),
+                "Die Vorführung kopiert mit cp -r und räumt mit rm -r wieder auf");
+            Check(!File.Exists(Path.Combine(home, "notiz.txt")) && !File.Exists(Path.Combine(home, "alt-notiz.txt")),
+                "Die Vorführung benennt notiz.txt in Dateien um und löscht sie dort");
+            Check(OS.Shell.History.Contains("sh runde.sh") && File.Exists(Path.Combine(home, "runde.sh")), "Die Vorführung schreibt ein Skript und startet es mit sh");
+            Check(OS.Users.Find("gast") == null && OS.Users.Find("root") != null && OS.Shell.History.Contains("usermod -aG admin gast"),
+                "Die Vorführung legt gast an, gibt ihm admin und löscht ihn wieder, root bleibt");
             desktop.Open(Icons.Philosophers);
             Settle();
             Click(ControlX(desktop.Active, Window.CloseButton), desktop.Active.Y + T.Size.TitleBar / 2);

@@ -202,7 +202,7 @@ Mehr dazu: [Skripte](skripte.html)
 | <code>sh [-x&#124;-p] &lt;skript&gt;</code> | Skript Zeile für Zeile ausführen, `-x` zeigt jede Zeile, `-p` nur den Text. `demo.sh` ist eingebaut. | `sh demo.sh` | |
 | `sleep <sekunden>` | Warten, auch `0.5`, höchstens 600 | `sleep 2` | |
 | `set` | Variablen anzeigen. Setzen mit `name=wert`, lesen mit `$name`. | `set` | |
-| `vorfuehrung [schritt] [datei]` | Vorführung mit Autopilot, Leertaste: nächster Schritt, Escape: Ende. Ohne Datei `vorfuehrung.txt` im aktuellen Ordner oder der eingebaute Ablauf. Mehr unter [Vorführung](vorfuehrung.html#autopilot) | `vorfuehrung 9` | |
+| `vorfuehrung [schritt] [datei]` | Vorführung mit Autopilot, Leertaste: nächster Schritt, Escape: Ende. Ohne Datei `vorfuehrung.txt` im aktuellen Ordner oder der eingebaute Ablauf. Mehr unter [Vorführung](vorfuehrung.html#autopilot) | `vorfuehrung 14` | |
 
 ## Netzwerk
 
