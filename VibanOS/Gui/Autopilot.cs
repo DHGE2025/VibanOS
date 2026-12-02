@@ -470,20 +470,24 @@ namespace VibanOS.Gui
         // ---- Der eingebaute Ablauf ----
 
         /// <summary>
-        /// Die Vorführung für die Präsentation, etwa 10 Minuten. Sie setzt eine eingerichtete Platte voraus und läuft als
-        /// root am besten (Rechte, Prozesse anderer). 'vorfuehrung 9' beginnt bei Schritt 9.
+        /// Die Vorführung für die Präsentation. Sie setzt eine eingerichtete Platte voraus und läuft am besten als root, frisch
+        /// gestartet: Der Blockbereich von malloc muss leer sein, sonst passen die fünf Blöcke nicht. 'vorfuehrung 3' beginnt
+        /// bei Schritt 3.
+        /// Der Ablauf ist noch offen: Die Teile der anderen Aufgaben kommen hinten dazu.
         /// </summary>
         public const string Show =
 @"# Vorführung von VibanOS (VIB-40). Start mit 'vorfuehrung', Leertaste: weiter, Escape: Ende.
 # Eine Datei vorfuehrung.txt im aktuellen Ordner geht vor. Aufbau steht in docs/vorfuehrung.md.
+# Reihenfolge: Speicher von unten nach oben (Seiten, Blöcke, Schutz), dann der Texteditor, dann wie wir prüfen und
+# dokumentieren. Die Teile der anderen Aufgaben kommen hinten dazu.
 
 schritt Willkommen bei VibanOS
-text Ein eigenes Betriebssystem in C#, gebaut auf COSMOS 3.0 und übersetzt mit NativeAOT. Es startet in QEMU über den
-text Bootloader Limine. Diese Vorführung bedient es selbst, mit der Leertaste geht es weiter.
+text Ein eigenes Betriebssystem in C#, gebaut auf COSMOS 3.0 und übersetzt mit NativeAOT. Es startet in QEMU. Diese
+text Vorführung bedient es selbst, mit der Leertaste geht es weiter.
 
-schritt Oberfläche
-text Fenster, Dock und Animationen zeichnet VibanOS selbst, im Stil von macOS. Neu gezeichnet wird nur, was sich ändert.
-text Ein Fenster am Bildschirmrand dockt an und füllt die Hälfte.
+schritt Speicher auf einen Blick
+text Rechts die Aktivitätsanzeige: Jedes Kästchen ist ein Rahmen von 4 KB im simulierten RAM von 1 MB, 256 Rahmen.
+text Farbig heißt belegt, die Farbe zeigt den Prozess.
 klick dock aktivitaet
 warte 0.6
 ziehe titel aktivitaet nach rand rechts
@@ -491,100 +495,102 @@ warte 0.4
 ziehe titel terminal nach rand links
 warte 0.4
 
-schritt Shell und Pipes
-text Jeder Befehl ist eine eigene Klasse. Pipes und Umleitungen verbinden sie wie unter Linux.
-befehl clear
-befehl help | wc
-befehl help | grep Speicher
-
-schritt Dateisystem und Rechte
-text Die Festplatte ist FAT. FAT kennt keine Rechte, deshalb führt VibanOS sie in einer eigenen Datei und prüft jeden
-text Zugriff an einer Stelle, im Terminal wie in der App Dateien.
-befehl clear
-befehl write notiz.txt Hallo aus VibanOS
-befehl chmod 600 notiz.txt
-befehl ls -l
-klick dock dateien
-warte 2
-klick schliessen dateien
-
-schritt Nutzer und Gruppen
-text Mehrere Nutzer mit Passwort als Hash mit Salt. Rechte hängen an Gruppen, Administratoren brauchen wie unter Linux sudo.
-befehl clear
-befehl whoami
-befehl users
-befehl groups
-
-schritt Prozesse mit eigenem Stack
-text Jeder Prozess läuft in einem eigenen Kontext mit eigenem Stack und eigenen Registern. Der Scheduler wählt reihum,
-text die Aktivitätsanzeige rechts zählt mit.
+schritt Seiten und Rahmen
+text Jeder Prozess hat eine Seitentabelle: Seite 0 liegt in Rahmen X, Seite 1 in Rahmen Y. Wir starten einen Prozess
+text und geben ihm zwei Seiten.
 befehl clear
 befehl start counter
 befehl zaehler=$!
-befehl start clock
-befehl uhr=$!
-befehl ps
-
-schritt Kontextwechsel
-text Ein Prozess, der die CPU abgibt, bleibt mitten in seinem Programm stehen. context zeigt seinen Stack und die
-text gesicherten Register.
-befehl clear
-befehl context $zaehler
-
-schritt Speicher
-text Ein simuliertes RAM von 1 MB in 256 Rahmen mit Seitentabellen. Eine Adresse wird in Schritten übersetzt, eine Seite,
-text die der Prozess nicht hat, löst einen Page Fault aus.
-befehl clear
 befehl alloc $zaehler 2
-befehl translate $zaehler 0x1010
+befehl pagetable $zaehler
+
+schritt Adressübersetzung
+text Seite = Adresse / 4096, Offset = Rest, physisch = Rahmen mal 4096 plus Offset. Eine Seite, die der Prozess nicht
+text hat, löst einen Page Fault aus.
+befehl clear
+befehl translate $zaehler 0x1007
 befehl translate $zaehler 20000
 
-schritt Die speisenden Philosophen
-text Fünf Philosophen, fünf Gabeln. Jeder Philosoph ist ein Prozess, jede Gabel ein Betriebsmittel. Essen darf nur,
-text wer beide Gabeln neben sich hat. Grün isst, gelb wartet, grau denkt.
-klick dock philosophen
-warte 3
-
-schritt Deadlock
-text Jetzt greifen alle zugleich zu ihrer linken Gabel. Jeder hält eine und wartet auf die seines Nachbarn. VibanOS
-text findet den Zyklus im Wartet-auf-Graphen.
-klick knopf philosophen deadlock
-warte 3
-
-schritt Auflösen
-text VibanOS beendet einen Prozess aus dem Zyklus und gibt seine Gabeln frei. Die anderen essen weiter.
-klick knopf philosophen aufloesen
-warte 3
-
-schritt Banker-Algorithmus
-text Mit dem Banker-Algorithmus gibt es eine Gabel nur, wenn danach noch jeder fertig werden kann. Der Deadlock entsteht
-text gar nicht erst, einer wartet etwas länger.
-klick knopf philosophen banker
-warte 0.6
-klick knopf philosophen deadlock
-warte 4
-
-schritt Interrupts und Zeit
-text Der Timer-Interrupt kommt alle 10 ms. Er ist die Uhr für sleep, uptime und das Warten der Philosophen.
-klick minimieren philosophen
+schritt Rahmen freigeben
+text free gibt eine Seite zurück, ihr Rahmen ist danach wieder frei. Die Seite bleibt als nicht vorhanden in der
+text Tabelle, damit sich die Adressen der anderen Seiten nicht verschieben.
 befehl clear
-befehl interrupts
-befehl sleep 1
-befehl uptime
+befehl free $zaehler 0
+befehl pagetable $zaehler
+befehl frames
 
-schritt Netzwerk
-text Die Netzwerkkarte und das Protokoll bis ICMP bringt COSMOS mit. VibanOS hat eine feste Adresse und fragt QEMU mit ping.
+schritt Blöcke variabler Größe
+text Neben festen Seiten gibt es Blöcke beliebiger Größe in einem eigenen Bereich von 32 KB. Wir füllen ihn mit fünf
+text Blöcken und geben zwei davon wieder frei.
 befehl clear
-befehl ifconfig
-befehl ping 10.0.2.2
+befehl strategy first
+befehl malloc 8K
+befehl malloc 4K
+befehl b=$!
+befehl malloc 8K
+befehl malloc 4K
+befehl d=$!
+befehl malloc 8K
+befehl mfree $b
+befehl mfree $d
+befehl memmap
 
-schritt Danke
-text Danke fürs Zuschauen. Die Doku zu jedem Teil steht unter vibanos.cxdex.de. Fragen?
+schritt Externe Fragmentierung
+text 8 KB sind frei, aber in zwei Lücken zu 4 KB. Ein Block von 6 KB passt nicht, obwohl genug frei ist. Das ist
+text externe Fragmentierung, malloc sagt es selbst.
 befehl clear
+befehl memmap
+befehl malloc 6K
+befehl fragstat
+
+schritt Kompaktieren
+text compact schiebt die belegten Blöcke samt Inhalt zusammen. Aus zwei kleinen Lücken wird eine große, jetzt passt
+text der Block.
+befehl clear
+befehl compact
+befehl memmap
+befehl malloc 6K
+befehl memmap
+
+schritt First, Best und Worst Fit
+text fragtest lässt alle drei Strategien dieselbe Folge von Anfragen abarbeiten. Hier gewinnt Best Fit, aber keine
+text Strategie ist immer die beste.
+befehl clear
+befehl fragtest
+
+schritt Speicherschutz
+text Jede Seite hat Rechte wie bei Unix. Jeder Zugriff wird vorher geprüft: fremder Speicher und Schreiben auf eine
+text schreibgeschützte Seite werden abgelehnt, der Prozess endet.
+befehl clear
+befehl memdemo
+
+schritt Protokoll der Verstöße
+text memlog listet jeden abgelehnten Zugriff. Gemeinsamer Speicher heißt: zwei Seitentabellen zeigen auf denselben
+text Rahmen, jede mit eigenen Rechten.
+befehl clear
+befehl memlog
 befehl kill $zaehler
-befehl kill $uhr
-befehl banker off
-befehl ps
+
+schritt Texteditor
+text Eine App zum Schreiben, öffnet per Doppelklick in Dateien oder mit edit im Terminal. Sichern mit Strg+S oder dem
+text Knopf, die Rechte prüft der Editor beim Sichern.
+befehl clear
+befehl edit vortrag.txt
+warte 1
+tippe Hallo aus dem Texteditor von VibanOS.
+warte 0.6
+klick knopf editor sichern
+warte 0.6
+klick schliessen editor
+befehl cat vortrag.txt
+
+schritt Automatische Prüfung
+text Jeder Pull Request bekommt automatisch einen grünen oder roten Haken: Selbsttest mit über 690 Prüfungen ohne VM und
+text der echte COSMOS-Bau. Rot heißt: nicht mergen.
+
+schritt Dokumentation
+text Zu jedem Teil gibt es eine Themenseite mit fester Gliederung, dazu alle Befehle mit Beispielen und diesen Ablauf.
+text Alles unter vibanos.cxdex.de.
 ";
     }
 }

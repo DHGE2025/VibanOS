@@ -119,7 +119,7 @@ Mehr dazu: [Speicherverwaltung](speicherverwaltung.html). Adressen gehen dezimal
 
 | Aufruf | Was er tut | Beispiel | Recht |
 | -- | -- | -- | -- |
-| `malloc <größe>` | Block belegen, in Byte oder mit `K` | `malloc 4K` | |
+| `malloc <größe>` | Block belegen, in Byte oder mit `K`. Die Blocknummer steht danach in `$!` | `malloc 4K` | |
 | `mfree <id>` | Block freigeben | `mfree 2` | |
 | `memmap` | Blockbereich als Karte und Liste | `memmap` | |
 | <code>strategy first&#124;best&#124;worst</code> | Vergabestrategie zeigen oder umschalten | `strategy best` | |

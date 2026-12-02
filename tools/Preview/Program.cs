@@ -4228,17 +4228,20 @@ namespace VibanOS.Preview
             Play(100);
             Check(desktop.Active is TerminalWindow, "Ein echter Klick, während der Autopilot wartet, geht an die Oberfläche");
             desktop.OnMouse(301, 301, false);
+            // Die Vorführung füllt den Blockbereich mit fünf Blöcken, er muss leer sein wie nach einem frischen Start.
+            while (OS.Memory.Heap.Used.Count > 0) OS.Memory.MFree(OS.Memory.Heap.Used[0].Id);
+            string saved = Path.Combine(OS.Shell.CurrentDirectory, "vortrag.txt");
+            if (File.Exists(saved)) File.Delete(saved);
             int presses = 0;
             bool shot = false;
             while (desktop.Pilot != null && presses < 3 * show.Slides.Count)
             {
                 Play(50);
                 if (desktop.Pilot == null || !pilot.Waiting) continue;
-                if (pilot.Slides[pilot.Index].Title == "Deadlock" && !shot)
+                if (pilot.Slides[pilot.Index].Title == "Externe Fragmentierung" && !shot)
                 {
                     shot = true;
-                    Check(desktop.Active is PhilosophersWindow && ((PhilosophersWindow)desktop.Active).Cycle.Count == DiningTable.Seats,
-                        "In der Vorführung entsteht der Deadlock am Tisch");
+                    Check(Shown("aber die größte Lücke hat nur"), "In der Vorführung scheitert malloc an externer Fragmentierung und sagt es");
                     Shot(output, "vorfuehrung");
                 }
                 Type(" ");
@@ -4246,12 +4249,10 @@ namespace VibanOS.Preview
             }
             Check(desktop.Pilot == null && presses == show.Slides.Count && shot, "Die Vorführung läuft bis zum Ende durch, je Schritt eine Leertaste");
             Check(pilot.Missed == 0, "Jedes Ziel des eingebauten Ablaufs war da, als der Autopilot es brauchte (" + pilot.Missed + " fehlten)");
-            Check(Shown("ps") && OS.Shell.History.Contains("kill $uhr") && !OS.Shell.Busy, "Die Befehle der Vorführung kamen im Terminal an");
-            Check(!OS.Locks.Banker, "Am Ende schaltet die Vorführung den Banker-Algorithmus wieder aus");
-            desktop.Open(Icons.Philosophers);
-            Settle();
-            Click(ControlX(desktop.Active, Window.CloseButton), desktop.Active.Y + T.Size.TitleBar / 2);
-            Settle();
+            Check(Shown("fragtest") && OS.Shell.History.Contains("kill $zaehler") && !OS.Shell.Busy, "Die Befehle der Vorführung kamen im Terminal an");
+            Check(File.Exists(saved) && File.ReadAllText(saved).Contains("Hallo aus dem Texteditor") && !(desktop.Active is EditorWindow),
+                "In der Vorführung schreibt und sichert der Texteditor eine Datei und geht wieder zu");
+            if (File.Exists(saved)) File.Delete(saved);
         }
 
         private static int Heading(Surface s, string text, int x, int y)

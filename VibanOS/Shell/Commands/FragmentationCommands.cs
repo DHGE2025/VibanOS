@@ -81,6 +81,7 @@ namespace VibanOS.Cli.Commands
                 shell.Error("Keine passende Lücke für " + Text.Bytes((ulong)size) + "." + why);
                 return;
             }
+            shell.SetVariable("!", b.Id.ToString()); // wie bei 'start': 'b=$!' merkt sich den Block, etwa für 'mfree $b'
             shell.WriteLine("Block " + b.Id + " (" + Fragmentation.Letter(b.Id) + "): " + b.Length + " Byte ab Adresse " + OS.Memory.HeapAddress(b)
                 + (b.Length != size ? ", angefragt " + size : "") + " [" + Fragmentation.Name(OS.Memory.Heap.Strategy) + "]");
         }
