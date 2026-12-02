@@ -484,7 +484,7 @@ namespace VibanOS.Gui
 
         /// <summary>
         /// Die Vorführung für die Präsentation, etwa 10 Minuten. Sie setzt eine eingerichtete Platte voraus und läuft als
-        /// root am besten (Rechte, Prozesse anderer). 'vorfuehrung 13' beginnt bei Schritt 13 (den Philosophen).
+        /// root am besten (Rechte, Prozesse anderer). 'vorfuehrung 14' beginnt bei Schritt 14 (den Philosophen).
         /// </summary>
         public const string Show =
 @"# Vorführung von VibanOS (VIB-40). Start mit 'vorfuehrung', Leertaste: weiter, Escape: Ende.
@@ -542,6 +542,7 @@ befehl mkdir projekt
 befehl write projekt/notiz.txt Hallo
 befehl cp -r projekt sicherung
 befehl ls sicherung
+befehl cp -r projekt projekt/innen
 befehl rm -r sicherung
 befehl ja
 befehl rm -r projekt
@@ -576,6 +577,8 @@ befehl echo ""echo Runde \$x"" >> runde.sh
 befehl echo done >> runde.sh
 befehl cat runde.sh
 befehl sh runde.sh
+befehl echo unsinn >> runde.sh
+befehl sh runde.sh
 
 schritt Nutzer und Gruppen
 text Mehrere Nutzer mit Passwort als Hash mit Salt. Rechte hängen an Gruppen, Administratoren brauchen wie unter Linux sudo.
@@ -585,6 +588,20 @@ befehl whoami
 befehl users
 befehl groups
 befehl perms
+
+schritt Nutzer anlegen und löschen
+text Neue Nutzer kommen in die Gruppe users und haben keine Systemrechte. Auch in admin gelten sie erst mit sudo.
+text root lässt sich nicht löschen, vor dem Löschen eines Nutzers fragt VibanOS nach, sein Ordner bleibt.
+befehl clear
+befehl useradd gast
+befehl geheim123
+befehl perms gast
+befehl usermod -aG admin gast
+befehl perms gast
+befehl userdel root
+befehl userdel gast
+befehl ja
+befehl users
 
 schritt Prozesse mit eigenem Stack
 text Jeder Prozess läuft in einem eigenen Kontext mit eigenem Stack und eigenen Registern. Der Scheduler wählt reihum,

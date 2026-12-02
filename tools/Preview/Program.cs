@@ -4125,6 +4125,8 @@ namespace VibanOS.Preview
             Check(!File.Exists(Path.Combine(home, "notiz.txt")) && !File.Exists(Path.Combine(home, "alt-notiz.txt")),
                 "Die Vorführung benennt notiz.txt in Dateien um und löscht sie dort");
             Check(OS.Shell.History.Contains("sh runde.sh") && File.Exists(Path.Combine(home, "runde.sh")), "Die Vorführung schreibt ein Skript und startet es mit sh");
+            Check(OS.Users.Find("gast") == null && OS.Users.Find("root") != null && OS.Shell.History.Contains("usermod -aG admin gast"),
+                "Die Vorführung legt gast an, gibt ihm admin und löscht ihn wieder, root bleibt");
             desktop.Open(Icons.Philosophers);
             Settle();
             Click(ControlX(desktop.Active, Window.CloseButton), desktop.Active.Y + T.Size.TitleBar / 2);
