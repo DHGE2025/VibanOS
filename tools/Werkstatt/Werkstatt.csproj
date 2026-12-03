@@ -9,6 +9,7 @@
 
     <ItemGroup>
         <None Include="index.html" CopyToOutputDirectory="PreserveNewest" />
+        <None Include="vortrag.html" CopyToOutputDirectory="PreserveNewest" />
     </ItemGroup>
 
 </Project>

@@ -6,6 +6,8 @@
 // Der eigene Klon (Ziel ".") wird nur gebaut und gestartet, git fasst ihn dabei nicht an.
 
 using System.Diagnostics;
+using System.Net;
+using System.Net.Sockets;
 using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.Json;
@@ -53,6 +55,24 @@ string[] macQemu =
 
 var log = new LogBuffer();
 object gate = new();
+// Vortragsansicht: VibanOS meldet jeden Schritt der Vorführung als Zeile "[Vortrag] {json}" auf der seriellen Schnittstelle
+// (Gui/Autopilot.cs, Tell). Die Werkstatt merkt sich die letzte, die Seite /vortrag zeigt sie auf dem zweiten Bildschirm.
+JsonElement? talk = null;
+int talkStamp = 0;
+int qmpPort = 0;              // QMP von QEMU, darüber gehen Tasten der Vortragsansicht an VibanOS. 0: keine VM
+log.Talk = json =>
+{
+    try
+    {
+        using var doc = JsonDocument.Parse(json);
+        lock (gate)
+        {
+            talk = doc.RootElement.Clone();
+            talkStamp++;
+        }
+    }
+    catch (JsonException) { log.Add("!! Unlesbare Meldung der Vorführung: " + json); }
+};
 Process? current = null;      // laufender Schritt, den "Stoppen" beendet
 string? busy = null;          // was gerade läuft, null = frei
 string? busyTarget = null;
@@ -97,6 +117,21 @@ app.MapGet("/api/state", (int from) =>
 });
 
 app.MapGet("/api/info", Info);
+
+app.MapGet("/vortrag", () => Results.File(Path.Combine(AppContext.BaseDirectory, "vortrag.html"), "text/html; charset=utf-8"));
+
+app.MapGet("/api/vortrag", () =>
+{
+    lock (gate) return Results.Json(new { stamp = talkStamp, vm = qmpPort != 0, data = talk });
+});
+
+// Taste aus der Vortragsansicht an VibanOS: weiter (Leertaste) oder ende (Escape). So kann der Mac vorn bleiben.
+app.MapPost("/api/vortrag/taste", async (KeyRequest r) =>
+{
+    string? qcode = r.Taste switch { "weiter" => "spc", "ende" => "esc", _ => null };
+    if (qcode == null) return Results.BadRequest(new { error = "Unbekannte Taste" });
+    return await SendKey(qcode) ? Results.Ok() : Results.Conflict(new { error = "Keine VM erreichbar. Läuft VibanOS?" });
+});
 
 app.MapPost("/api/refresh", async () =>
 {
@@ -365,6 +400,14 @@ async Task RunVm(string kernel)
         log.Add("==> disk.img angelegt (64 MB, leer). Als root anmelden und 'format' tippen, dann bleiben Dateien und Nutzer erhalten.");
     }
     string[] extra = settings.QemuArgs.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+    int qmp = FreePort();
+    extra = ["-qmp", $"tcp:127.0.0.1:{qmp},server=on,wait=off", .. extra];
+    lock (gate)
+    {
+        qmpPort = qmp;
+        talk = null;
+        talkStamp++;
+    }
     log.Add("==> Starte VibanOS in QEMU. Beenden: 'shutdown' tippen und das Fenster schließen, oder hier „VM stoppen“.");
     log.Add("    Ab hier steht die serielle Ausgabe des Kernels im Log.");
     int code;
@@ -372,12 +415,21 @@ async Task RunVm(string kernel)
     {
         log.Add("    Vollbild: Cmd+F. Maus aus dem Fenster holen: Ctrl+Alt+G. Im Vollbild gehen Cmd-Tasten an VibanOS, zum Verlassen erst Ctrl+Alt+G, dann Cmd+F.");
         string[] display = ["-vga", "vmware"], hint = [];
-        if (MacScreen() is not { } s)
+        if (MacScreen(settings.Beamer) is not { } s)
             log.Add("    Bildschirmgröße nicht erkannt, VibanOS startet mit 1280x720.");
         else
         {
             hint = ["-fw_cfg", $"name=opt/vibanos/screen,string={s.W}x{s.H}"];
-            if (settings.Retina)
+            if (settings.Beamer)
+            {
+                // Vollbild öffnet QEMU immer auf dem Bildschirm des Macs. Deshalb im Fenster starten, in der Größe des Beamers
+                // mit der VMware-Grafik: Sie hängt nicht davon ab, was das Fenster QEMU meldet, und füllt den Beamer im Vollbild.
+                log.Add(s.Other ? $"    Beamer: {s.W}x{s.H}. Zieh das Fenster von QEMU auf den Beamer und drück dort Cmd+F (Vollbild)."
+                    : $"    Kein zweiter Bildschirm gefunden, VibanOS startet für diesen ({s.W}x{s.H}) im Fenster.");
+                log.Add($"    Sprecher und Stichpunkte: {url}/vortrag (öffnet sich gleich). Leertaste dort geht auch an VibanOS.");
+                OpenBrowser(url + "/vortrag");
+            }
+            else if (settings.Retina)
             {
                 // Die Grafik bekommt genau so viele Pixel, wie QEMU im Vollbild füllt. Dann zeigt QEMU jedes Pixel 1:1, nichts
                 // wird gestreckt, und VibanOS zeichnet auf einem Retina-Bildschirm in doppelter Auflösung (Surface.Scale).
@@ -393,6 +445,12 @@ async Task RunVm(string kernel)
     }
     else
         code = await Step(kernel, "cosmos", ["run", "--disk", "disk.img", "--nic", "e1000e", "--", "-vga", "vmware", .. extra]);
+    lock (gate)
+    {
+        qmpPort = 0;
+        talk = null;
+        talkStamp++;
+    }
     if (!cancelled) log.Add(code == 0 ? "==> VM beendet" : $"!! QEMU endete mit Code {code}");
 }
 
@@ -404,19 +462,71 @@ async Task RunVm(string kernel)
 // Aussparung 32, Menüleiste 33, QEMU meldet der Grafik 1470x924, sein Fenster hat 1470x923). Deshalb die Menüleiste
 // abziehen: Rand des Bildschirms minus Rand der nutzbaren Fläche. Blendet jemand die Menüleiste immer aus, ist die 0,
 // dann gilt die Aussparung.
-(int W, int H, int Scale)? MacScreen()
+// Mit beamer der andere Bildschirm (Other: es gibt einen), also nicht der, auf dem gerade die Werkstatt im Browser vorn ist.
+(int W, int H, int Scale, bool Other)? MacScreen(bool beamer = false)
 {
     const string script = """
         ObjC.import("AppKit");
-        var s = $.NSScreen.mainScreen, f = s.frame, v = s.visibleFrame, i = s.safeAreaInsets, w = f.size.width, h = f.size.height;
+        var s = $.NSScreen.mainScreen, other = false;
+        if (BEAMER) {
+            var all = $.NSScreen.screens, m = s.frame.origin;
+            for (var k = 0; k < all.count; k++) {
+                var c = all.objectAtIndex(k), o = c.frame.origin;
+                if (o.x != m.x || o.y != m.y) { s = c; other = true; break; }
+            }
+        }
+        var f = s.frame, v = s.visibleFrame, i = s.safeAreaInsets, w = f.size.width, h = f.size.height;
         if (i && i.top > 0) {
             w -= (i.left || 0) + (i.right || 0);
             h -= Math.max(i.top, f.origin.y + h - v.origin.y - v.size.height) + (i.bottom || 0);
         }
-        Math.round(w) + "x" + Math.round(h) + "@" + Math.round(s.backingScaleFactor)
+        Math.round(w) + "x" + Math.round(h) + "@" + Math.round(s.backingScaleFactor) + (other ? " anderer" : "")
         """;
-    var m = Regex.Match(Capture(repo, "osascript", "-l", "JavaScript", "-e", script).Output, @"^(\d{3,5})x(\d{3,5})@([12])\s*$");
-    return m.Success ? (int.Parse(m.Groups[1].Value), int.Parse(m.Groups[2].Value), int.Parse(m.Groups[3].Value)) : null;
+    var m = Regex.Match(Capture(repo, "osascript", "-l", "JavaScript", "-e", script.Replace("BEAMER", beamer ? "true" : "false")).Output,
+        @"^(\d{3,5})x(\d{3,5})@([123])( anderer)?\s*$");
+    return m.Success ? (int.Parse(m.Groups[1].Value), int.Parse(m.Groups[2].Value), int.Parse(m.Groups[3].Value), m.Groups[4].Success) : null;
+}
+
+// Ein freier Port auf 127.0.0.1 für QMP.
+static int FreePort()
+{
+    var l = new TcpListener(IPAddress.Loopback, 0);
+    l.Start();
+    int free = ((IPEndPoint)l.LocalEndpoint).Port;
+    l.Stop();
+    return free;
+}
+
+// Drückt eine Taste in der VM über QMP (send-key). false: keine VM oder QEMU antwortet nicht.
+async Task<bool> SendKey(string qcode)
+{
+    int port;
+    lock (gate) port = qmpPort;
+    if (port == 0) return false;
+    try
+    {
+        using var cts = new CancellationTokenSource(2000);
+        using var tcp = new TcpClient();
+        await tcp.ConnectAsync(IPAddress.Loopback, port, cts.Token);
+        using var stream = tcp.GetStream();
+        using var reader = new StreamReader(stream);
+        using var writer = new StreamWriter(stream) { AutoFlush = true, NewLine = "\n" };
+        await reader.ReadLineAsync(cts.Token); // Begrüßung von QEMU
+        foreach (string command in new[] { """{"execute":"qmp_capabilities"}""",
+            $$$"""{"execute":"send-key","arguments":{"keys":[{"type":"qcode","data":"{{{qcode}}}"}]}}""" })
+        {
+            await writer.WriteLineAsync(command);
+            string? reply;
+            do reply = await reader.ReadLineAsync(cts.Token); // Ereignisse wie RESET überspringen
+            while (reply != null && !reply.Contains("\"return\"") && !reply.Contains("\"error\""));
+            if (reply == null || !reply.Contains("\"return\"")) return false;
+        }
+        return true;
+    }
+    catch (Exception e) when (e is IOException or SocketException or OperationCanceledException)
+    {
+        return false;
+    }
 }
 
 void Status(string what)
@@ -638,7 +748,9 @@ static void OpenBrowser(string url)
     catch (Exception) { Console.WriteLine("Im Browser öffnen: " + url); }
 }
 
-record Settings(string QemuArgs = "", bool Verbose = false, bool Retina = true);
+record Settings(string QemuArgs = "", bool Verbose = false, bool Retina = true, bool Beamer = false);
+
+record KeyRequest(string Taste);
 
 record ActionRequest(string Target, string Action);
 
@@ -649,8 +761,17 @@ class LogBuffer
     private readonly List<string> lines = [];
     private int first; // Nummer von lines[0]
 
+    /// <summary>Bekommt die Meldungen der Vorführung (ohne "[Vortrag] "), sie kommen nicht ins Log.</summary>
+    public Action<string>? Talk;
+
     public void Add(string line)
     {
+        int tag = line.IndexOf("[Vortrag] ", StringComparison.Ordinal);
+        if (tag >= 0 && Talk != null)
+        {
+            Talk(line[(tag + 10)..].Trim());
+            return;
+        }
         // COSMOS schreibt bei jedem Thread.Sleep des Kernels vier solche Zeilen, einige hundert je Sekunde. Sie würden
         // nach einer Minute alles andere aus dem Log schieben, auch die Zeilen von VibanOS selbst.
         if (line.StartsWith("[LowLevelMonitor]")) return;

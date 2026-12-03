@@ -70,6 +70,7 @@
   <h1>VibanOS Werkstatt</h1>
   <span id="status" class="pill">Verbinde …</span>
   <span class="grow"></span>
+  <a href="/vortrag" target="_blank" title="Sprecher und Stichpunkte zur Vorführung, für den zweiten Bildschirm">Vortragsansicht</a>
   <button id="stop" class="danger" hidden>Stoppen</button>
   <button id="refresh" title="Holt Branches und Pull Requests neu von GitHub und spult deinen Klon vor (nur vorspulen). Hat sich die Werkstatt selbst geändert, startet sie neu.">Aktualisieren</button>
 </header>
@@ -89,6 +90,7 @@
       </label>
       <label><input type="checkbox" id="verbose"> Ausführlich bauen (cosmos build -v)</label>
       <label><input type="checkbox" id="retina"> Mac: Vollbild in voller Bildschirmauflösung (scharf, Neuzeichnen braucht mehr Rechenzeit)</label>
+      <label><input type="checkbox" id="beamer"> Mac: Vortrag mit Beamer (VibanOS in der Größe des zweiten Bildschirms, auf dem Mac die Vortragsansicht)</label>
       <div class="hint" id="where"></div>
     </div>
   </aside>
@@ -234,6 +236,7 @@ function render() {
   if (document.activeElement !== $('qemuArgs')) $('qemuArgs').value = info.settings.qemuArgs;
   $('verbose').checked = info.settings.verbose;
   $('retina').checked = info.settings.retina;
+  $('beamer').checked = info.settings.beamer;
   $('where').textContent = `Branches liegen in ${info.branchesDir}. Diese Ordner gehören der Werkstatt: Jeder Start setzt sie auf den Stand von GitHub zurück. Eigene Änderungen gehören in deinen Klon.`;
   const st = $('status');
   st.textContent = !state.busy ? 'Bereit' : !state.target ? state.busy : `${state.busy}: ${state.target === '.' ? 'dein Klon' : state.target}`;
@@ -286,12 +289,13 @@ $('refresh').onclick = async () => {
 $('clear').onclick = () => $('log').replaceChildren();
 $('filter').oninput = render;
 const saveSettings = () => {
-  const s = { qemuArgs: $('qemuArgs').value, verbose: $('verbose').checked, retina: $('retina').checked };
+  const s = { qemuArgs: $('qemuArgs').value, verbose: $('verbose').checked, retina: $('retina').checked, beamer: $('beamer').checked };
   api('/api/settings', s).then(() => { info.settings = s; }).catch(e => toast(e.message));
 };
 $('qemuArgs').onchange = saveSettings;
 $('verbose').onchange = saveSettings;
 $('retina').onchange = saveSettings;
+$('beamer').onchange = saveSettings;
 setInterval(poll, 700);
 poll();
 </script>

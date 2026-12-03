@@ -57,6 +57,9 @@ namespace VibanOS.Platform
             Power.Reboot();
         }
 
+        /// <summary>Schreibt Text in das Protokoll von COSMOS, also auf die serielle Schnittstelle (QEMU: -serial stdio).</summary>
+        public static void Log(string text) { Cosmos.Kernel.System.Diagnostics.Log.WriteString(text); }
+
         // ---- Festplatte (VIB-2) ----
 
         /// <summary>Hängt die erste FAT-Partition unter /mnt ein. false: Es gibt (noch) keine formatierte Festplatte.</summary>

@@ -444,6 +444,23 @@ namespace VibanOS.Gui
             if (top < 0) top = 0; // das untere Ende begrenzt DrawContent, erst dort steht der Umbruch fest
         }
 
+        /// <summary>Knöpfe für die Vorführung (Autopilot): „neu“ und „sichern“, wie zuletzt gezeichnet.</summary>
+        public const string NewTarget = "neu", SaveTarget = "sichern";
+
+        public override bool Target(string name, out int x, out int y)
+        {
+            x = y = 0;
+            int action = name == NewTarget ? NewFile : name == SaveTarget ? SaveFile : 0;
+            for (int i = hot.Count - 1; i >= 0 && action != 0; i--)
+            {
+                if (hot[i].Action != action) continue;
+                x = X + hot[i].X + hot[i].W / 2;
+                y = Y + T.Size.TitleBar + hot[i].Y + hot[i].H / 2;
+                return true;
+            }
+            return false;
+        }
+
         public override void OnClick(int px, int py)
         {
             Sync();

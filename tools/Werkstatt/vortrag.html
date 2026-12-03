@@ -1,0 +1,146 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Vortragsansicht</title>
+<style>
+  /* Vortragsansicht für den Mac, während VibanOS auf dem Beamer läuft. Farben aus dem Designsheet wie index.html. */
+  :root {
+    --accent: #0A84FF; --success: #30D158; --warning: #FFD60A; --danger: #FF453A;
+    --window: #1E1E20; --titlebar: #2C2C2F; --sunken: #161618; --raised: #3A3A3D; --grouped: #2A2A2D;
+    --border: rgba(255,255,255,.14); --separator: rgba(255,255,255,.08);
+    --text: #F5F5F7; --text2: rgba(235,235,245,.65); --text3: rgba(235,235,245,.35);
+    --s: 8px; --m: 12px; --l: 16px; --xl: 24px; --xxl: 40px; --r-s: 6px; --r-m: 10px;
+    --font: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    --mono: "JetBrains Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; }
+  body { background: var(--sunken); color: var(--text); font: 16px/1.45 var(--font); display: flex; flex-direction: column; }
+  header { display: flex; align-items: center; gap: var(--l); padding: var(--m) var(--xl); background: var(--titlebar); border-bottom: 1px solid var(--border); }
+  header .count { font-weight: 600; font-variant-numeric: tabular-nums; }
+  header .time { color: var(--text2); font: 15px var(--mono); }
+  .grow { flex: 1; }
+  .bar { height: 4px; background: var(--separator); }
+  .bar div { height: 100%; background: var(--accent); width: 0; transition: width .3s; }
+  button { height: 36px; padding: 0 var(--l); border-radius: var(--r-s); border: 1px solid var(--border); background: var(--raised); color: var(--text); font: inherit; font-size: 14px; cursor: pointer; }
+  button.primary { background: var(--accent); border-color: transparent; color: #fff; font-weight: 600; }
+  main { flex: 1; display: grid; grid-template-columns: minmax(0, 1fr) minmax(260px, 30%); min-height: 0; }
+  .now { padding: var(--xl) var(--xxl); overflow-y: auto; }
+  .speaker { display: inline-flex; align-items: center; gap: var(--s); padding: 4px var(--m); border-radius: 999px; background: rgba(10,132,255,.18); font-size: 20px; font-weight: 600; }
+  .speaker::before { content: ""; width: 10px; height: 10px; border-radius: 50%; background: var(--accent); }
+  h1 { font-size: 44px; line-height: 1.15; margin: var(--l) 0 var(--xl); letter-spacing: -.01em; }
+  ul { margin: 0; padding-left: 1.1em; display: grid; gap: var(--m); }
+  li { font-size: 30px; line-height: 1.3; }
+  li::marker { color: var(--accent); }
+  aside { background: var(--window); border-left: 1px solid var(--border); padding: var(--xl); display: flex; flex-direction: column; gap: var(--xl); overflow-y: auto; }
+  .caption { font-size: 12px; font-weight: 500; text-transform: uppercase; letter-spacing: .04em; color: var(--text3); margin-bottom: var(--s); }
+  .beamer { color: var(--text2); font-size: 17px; }
+  .next { font-size: 22px; font-weight: 600; }
+  .next .who { display: block; font-size: 15px; font-weight: 400; color: var(--text2); margin-top: 2px; }
+  .handover { padding: var(--m) var(--l); border-radius: var(--r-m); background: rgba(255,214,10,.15); color: var(--warning); font-size: 20px; font-weight: 600; }
+  .keys { color: var(--text3); font-size: 13px; margin-top: auto; }
+  .empty { grid-column: 1 / -1; display: grid; place-content: center; text-align: center; gap: var(--s); color: var(--text2); font-size: 20px; padding: var(--xl); }
+  .empty b { color: var(--text); font-size: 30px; }
+  #toast { position: fixed; bottom: var(--l); left: 50%; transform: translateX(-50%); background: var(--danger); color: #fff; padding: var(--s) var(--l); border-radius: var(--r-m); display: none; }
+  @media (max-width: 800px) { main { grid-template-columns: 1fr; } aside { border-left: 0; border-top: 1px solid var(--border); } h1 { font-size: 32px; } li { font-size: 22px; } }
+</style>
+</head>
+<body>
+<header>
+  <span class="count" id="count">Vortragsansicht</span>
+  <span class="time" id="clock" title="seit Beginn der Vorführung · in diesem Schritt"></span>
+  <span class="grow"></span>
+  <button id="end" title="Beendet die Vorführung in VibanOS (Escape)">Beenden</button>
+  <button id="next" class="primary" title="Leertaste, Eingabe, Pfeil rechts oder Bild ab">Weiter</button>
+</header>
+<div class="bar"><div id="bar"></div></div>
+<main id="main"></main>
+<div id="toast"></div>
+<script>
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+let stamp = -1, talk = null, vm = false, started = null, stepAt = null;
+
+function render() {
+  const main = $('main');
+  if (!talk || talk.ende) {
+    $('count').textContent = 'Vortragsansicht';
+    $('bar').style.width = talk?.ende ? '100%' : '0';
+    main.innerHTML = `<div class="empty">${talk?.ende
+      ? '<b>Vorführung beendet</b><span>Neu starten: im Terminal von VibanOS <code>vorfuehrung</code> tippen.</span>'
+      : vm ? '<b>Warte auf die Vorführung</b><span>Im Terminal von VibanOS <code>vorfuehrung</code> tippen.</span>'
+           : '<b>Keine VM</b><span>In der Werkstatt einen Branch starten, am besten mit der Einstellung Beamer.</span>'}</div>`;
+    return;
+  }
+  $('count').textContent = `Schritt ${talk.schritt} von ${talk.von}`;
+  $('bar').style.width = (100 * talk.schritt / talk.von) + '%';
+  const handover = talk.weiter && talk.weiterSprecher && talk.weiterSprecher !== talk.sprecher;
+  main.innerHTML = `
+    <section class="now">
+      <span class="speaker">${esc(talk.sprecher || 'ohne Sprecher')}</span>
+      <h1>${esc(talk.titel)}</h1>
+      <ul>${(talk.notizen || []).map(n => `<li>${esc(n)}</li>`).join('')}</ul>
+    </section>
+    <aside>
+      ${handover ? `<div class="handover">Danach übernimmt ${esc(talk.weiterSprecher)}</div>` : ''}
+      <div><div class="caption">Als Nächstes</div>
+        <div class="next">${talk.weiter ? `${esc(talk.weiter)}<span class="who">${esc(talk.weiterSprecher)}</span>` : 'Ende der Vorführung'}</div></div>
+      <div><div class="caption">Auf dem Beamer</div><div class="beamer">${esc(talk.text)}</div></div>
+      <div class="keys">Leertaste, Eingabe, Pfeil rechts oder Bild ab: weiter. Die Taste geht an VibanOS, auch wenn dieses Fenster vorn ist.</div>
+    </aside>`;
+}
+
+function mmss(ms) {
+  const s = Math.max(0, Math.floor(ms / 1000));
+  return String(Math.floor(s / 60)).padStart(2, '0') + ':' + String(s % 60).padStart(2, '0');
+}
+
+function tick() {
+  $('clock').textContent = talk && !talk.ende && started ? `gesamt ${mmss(Date.now() - started)} · Schritt ${mmss(Date.now() - stepAt)}` : '';
+}
+
+async function poll() {
+  try {
+    const r = await (await fetch('/api/vortrag')).json();
+    vm = r.vm;
+    if (r.stamp === stamp) return;
+    stamp = r.stamp;
+    const before = talk;
+    talk = r.data;
+    if (talk && !talk.ende && (!before || before.schritt !== talk.schritt)) {
+      stepAt = Date.now();
+      if (!started || !before || before.ende) started = stepAt;
+    }
+    render();
+  } catch (e) {
+    vm = false;
+  }
+}
+
+async function key(taste) {
+  try {
+    const r = await fetch('/api/vortrag/taste', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ taste }) });
+    if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || 'Taste kam nicht an');
+    setTimeout(poll, 150);
+  } catch (e) {
+    $('toast').textContent = e.message;
+    $('toast').style.display = 'block';
+    setTimeout(() => { $('toast').style.display = 'none'; }, 3000);
+  }
+}
+
+document.addEventListener('keydown', e => {
+  if (e.metaKey || e.ctrlKey || e.altKey || e.repeat) return;
+  if ([' ', 'Enter', 'ArrowRight', 'ArrowDown', 'PageDown'].includes(e.key)) { e.preventDefault(); key('weiter'); }
+});
+$('next').onclick = e => { e.currentTarget.blur(); key('weiter'); };
+$('end').onclick = e => { e.currentTarget.blur(); if (confirm('Vorführung in VibanOS beenden?')) key('ende'); };
+render();
+setInterval(poll, 300);
+setInterval(tick, 500);
+poll();
+</script>
+</body>
+</html>

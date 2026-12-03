@@ -156,7 +156,22 @@ Sagen: Skripte kennen Variablen, `if`, `for` und `sleep`, und sie laufen in Schr
 
 ## Autopilot
 
-`vorfuehrung` startet die eingebaute Vorführung in 20 Schritten: Oberfläche, Fenstergröße, Shell und Pipes, Dateisystem und Rechte, Ordner kopieren und löschen (`cp -r`, `rm -r`), Umbenennen und Löschen in der App Dateien, Skripte, Nutzer, Nutzer anlegen und löschen, Prozesse, Kontextwechsel, Speicher, die Philosophen mit Deadlock, Auflösen und Banker-Algorithmus, Interrupts, Netzwerk. Der Mauszeiger fährt flüssig zu seinen Zielen und klickt, Befehle erscheinen im Terminal, als würden sie getippt. Unten steht eine Tafel mit Überschrift, Erklärung und Fortschritt. Am Ende beendet sie die gestarteten Prozesse und schaltet den Banker-Algorithmus wieder aus, die App Philosophen bleibt im Dock.
+`vorfuehrung` startet die eingebaute Vorführung für den Vortrag. Der Mauszeiger fährt flüssig zu seinen Zielen und klickt, Befehle erscheinen im Terminal, als würden sie getippt. Unten steht eine Tafel mit Überschrift, Erklärung und Fortschritt.
+
+Der Ablauf hat 36 Schritte in drei Teilen und ein Danke:
+
+| Schritte | Sprecher | Teil |
+| -- | -- | -- |
+| 1 bis 3 | Antonio | Willkommen, Grundlage auf COSMOS 3 (App Info), Selbsttest und Werkstatt |
+| 4 bis 6 | Antonio | Schreibtisch und Fenster mit Animationen, Fenster andocken, Bildschirm und Einstellungen |
+| 7 bis 9 | Antonio | App Dateien, Dateirechte wie Unix, Pipes und Umleitung |
+| 10 bis 14 | Antonio | Prozesse mit eigenem Stack, Kontextwechsel, Timer-Interrupt, Signale, Netzwerk |
+| 15 bis 19 | Antonio | Die speisenden Philosophen: Deadlock, Auflösen, Banker-Algorithmus, Zusammenfassung mit Aufräumen |
+| 20 bis 25 | Niclas | Fenstergröße, Ordner kopieren und löschen, Umbenennen und Löschen in Dateien, Skripte, Nutzer und Gruppen, Nutzer anlegen und löschen |
+| 26 bis 35 | Basti | Texteditor, Speicher, Seitentabelle, Blöcke variabler Größe, externe Fragmentierung, Kompaktieren, First/Best/Worst Fit, Speicherschutz, Protokoll der Verstöße, automatische Prüfung |
+| 36 | alle | Danke und Fragen |
+
+Die Teile von Vicken und Finn kommen vor das Danke in `Autopilot.Show` (`Gui/Autopilot.cs`), die Stelle ist dort markiert. Jeder Teil beginnt mit einem Kommentar und `sprecher <Name>` und räumt am Ende auf (Apps zu, gestartete Prozesse beendet, Dateien gelöscht), damit der nächste auf einem sauberen Schreibtisch beginnt. Deshalb lässt sich auch mitten in einem Teil einsteigen: `vorfuehrung 20` beginnt bei Niclas, `vorfuehrung 26` bei Basti.
 
 ![Vorführung mit Autopilot](design/vorfuehrung.png)
 
@@ -166,7 +181,7 @@ Sagen: Skripte kennen Variablen, `if`, `for` und `sleep`, und sie laufen in Schr
 | Escape | Vorführung beenden |
 | Maus bewegen | Solange der Autopilot auf die Leertaste wartet, übernimmt die echte Maus. Der nächste Schritt fährt von dort los |
 
-Ein Presenter mit Weiter-Taste funktioniert also auch. `vorfuehrung 14` beginnt beim vierzehnten Schritt (den Philosophen), `vorfuehrung mein.txt` liest einen eigenen Ablauf. Liegt im aktuellen Ordner eine Datei `vorfuehrung.txt`, geht sie dem eingebauten Ablauf vor. Mit dem Netzwerk-Schritt am besten mit `--nic e1000e` starten, sonst meldet `ping` nur, dass es keine Karte gibt.
+Ein Presenter mit Weiter-Taste funktioniert also auch. `vorfuehrung 15` beginnt beim 15. Schritt (den Philosophen), `vorfuehrung mein.txt` liest einen eigenen Ablauf. Liegt im aktuellen Ordner eine Datei `vorfuehrung.txt`, geht sie dem eingebauten Ablauf vor. Mit dem Netzwerk-Schritt am besten mit `--nic e1000e` starten, sonst meldet `ping` nur, dass es keine Karte gibt.
 
 Eine Ablaufdatei hat eine Anweisung je Zeile, `#` leitet einen Kommentar ein:
 
@@ -181,8 +196,10 @@ Eine Ablaufdatei hat eine Anweisung je Zeile, `#` leitet einen Kommentar ein:
 | `befehl <text>` | Terminal nach vorn holen, Befehl tippen, Eingabe drücken und warten, bis er fertig ist |
 | `taste <name>` | eine Taste: `enter`, `escape`, `tab`, `leertaste`, `links`, `rechts`, `hoch`, `runter`, `entf` |
 | `warte <sekunden>` | warten, auch `0.5` |
+| `sprecher <Name>` | wer ab dem nächsten Schritt vorträgt, nur in der Vortragsansicht zu sehen |
+| `notiz <Stichpunkt>` | ein Stichpunkt zum Schritt für die Vortragsansicht, eine Zeile je Stichpunkt |
 
-Ziele: `dock <app>`, `titel <app>`, `schliessen <app>`, `minimieren <app>`, `zoomen <app>`, `ecke <app>` (unten rechts, zum Größerziehen), `knopf <app> <name>`, `rand links|rechts|oben|unten`, `mitte`. Apps heißen wie im Dock, klein und ohne Umlaute: `dateien`, `terminal`, `editor`, `aktivitaet`, `einstellungen`, `info`, `philosophen`, `schlange`. Knöpfe der App Philosophen: `deadlock`, `aufloesen`, `banker`. Knopf der App Schlange: `start`. In der App Dateien: `umbenennen`, `loeschen` und jede sichtbare Zeile mit ihrem Namen (`knopf dateien notiz.txt`). Die Knöpfe erscheinen erst nach der Wahl einer Zeile, eine Zeile außerhalb der Liste blättert die App erst her. Auf so ein Ziel wartet der Autopilot bis zu einer Sekunde, erst dann überspringt er es. Ein Fehler in der Datei meldet die Zeile, bevor etwas passiert.
+Ziele: `dock <app>`, `titel <app>`, `schliessen <app>`, `minimieren <app>`, `zoomen <app>`, `ecke <app>` (unten rechts, zum Größerziehen), `knopf <app> <name>`, `rand links|rechts|oben|unten`, `mitte`. Apps heißen wie im Dock, klein und ohne Umlaute: `dateien`, `terminal`, `editor`, `aktivitaet`, `einstellungen`, `info`, `philosophen`, `schlange`. Knöpfe der App Philosophen: `deadlock`, `aufloesen`, `banker`. Knopf der App Schlange: `start`. Knöpfe des Texteditors: `neu`, `sichern`. In der App Dateien: `umbenennen`, `loeschen` und jede sichtbare Zeile mit ihrem Namen (`knopf dateien notiz.txt`). Die Knöpfe erscheinen erst nach der Wahl einer Zeile, eine Zeile außerhalb der Liste blättert die App erst her. Auf so ein Ziel wartet der Autopilot bis zu einer Sekunde, erst dann überspringt er es. Ein Fehler in der Datei meldet die Zeile, bevor etwas passiert.
 
 ```
 schritt Prozesse
@@ -192,6 +209,19 @@ ziehe titel aktivitaet nach rand rechts
 befehl start counter
 warte 1
 ```
+
+## Vortrag mit Beamer und Vortragsansicht
+
+VibanOS läuft auf dem Beamer, auf dem Mac stehen Sprecher, Stichpunkte und was als Nächstes kommt.
+
+1. Beamer als zweiten Bildschirm anschließen (nicht spiegeln).
+2. In der Werkstatt den Haken „Vortrag mit Beamer“ setzen und den Branch starten. Die Werkstatt startet VibanOS im Fenster in der Größe des Beamers (VMware-Grafik) und öffnet auf dem Mac die Vortragsansicht (http://127.0.0.1:5099/vortrag, oben rechts in der Werkstatt verlinkt).
+3. Das Fenster von QEMU auf den Beamer ziehen und dort Cmd+F drücken (Vollbild).
+4. In VibanOS als root anmelden und `vorfuehrung` tippen.
+
+Weiter geht es mit Leertaste oder Eingabe, wahlweise im Fenster von QEMU oder in der Vortragsansicht: Die schickt die Taste über QMP an QEMU (`send-key`), der Mac kann also vorn bleiben. „Beenden“ in der Vortragsansicht schickt Escape. Die Ansicht zeigt den Schritt mit Sprecher und Stichpunkten groß, daneben, wer als Nächstes dran ist (beim Wechsel gelb hervorgehoben), den Text auf dem Beamer und zwei Uhren: seit Beginn und in diesem Schritt.
+
+So kommt das zusammen: Zu jedem Schritt schreibt VibanOS eine Zeile `[Vortrag] {"schritt":3,"von":36,"titel":…,"sprecher":…,"notizen":[…],"weiter":…}` auf die serielle Schnittstelle (`Hardware.Log`, nur ASCII, Umlaute als `\u00fc`), am Ende `[Vortrag] {"ende":true}`. QEMU gibt sie über `-serial stdio` an die Werkstatt, die sie aus dem Log nimmt und unter `/api/vortrag` bereitstellt. Ohne Werkstatt geht es auch: Die Zeilen stehen dann in der seriellen Ausgabe von `cosmos run`.
 
 ## Wenn etwas schiefgeht
 

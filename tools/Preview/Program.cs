@@ -34,6 +34,10 @@ namespace VibanOS.Platform
         public static void Shutdown() { ShutdownCalled = true; }
         public static void Reboot() { }
 
+        // Was VibanOS ins Protokoll auf der seriellen Schnittstelle geschrieben hat.
+        public static readonly List<string> Logged = new List<string>();
+        public static void Log(string text) { Logged.Add(text); }
+
         // Den Timer-Interrupt gibt es hier nicht: FireTimer spielt ihn, so oft die Prüfung will.
         private static Action timer;
         public static bool StartTimer(Action tick, int ms) { timer = tick; return true; }
@@ -42,8 +46,13 @@ namespace VibanOS.Platform
         {
             if (port == 0x511) return FwCfgFiles == null ? (byte)0xFF : fwCfgPos < fwCfgData.Length ? fwCfgData[fwCfgPos++] : (byte)0;
             if (port == 0x61) return SpeakerControl;
-            return 0x20; // COM1: Senderegister frei, nichts empfangen
+            if (port == 0x3F8) return SerialIn.Count > 0 ? SerialIn.Dequeue() : (byte)0;
+            return (byte)(SerialIn.Count > 0 ? 0x21 : 0x20); // COM1: Senderegister frei, Bit 0: Byte empfangen
         }
+
+        // Bytes, die der Host an COM1 geschickt hat.
+        public static readonly Queue<byte> SerialIn = new Queue<byte>();
+        public static void HostSends(string text) { foreach (byte b in System.Text.Encoding.UTF8.GetBytes(text)) SerialIn.Enqueue(b); }
 
         public static void Out(int port, byte value)
         {
@@ -716,7 +725,6 @@ namespace VibanOS.Preview
             Type("send ping\n");
             Check(Platform.Hardware.SerialOut == "ping*10\n", "send schreibt die Nachricht mit Prüfsumme auf COM1");
             CheckSerial();
-            Check(Platform.Hardware.SerialOut == "ping\n", "send schreibt die Nachricht auf COM1");
             OS.Shell.Clear();
             Type("drivers\n");
             Check(Shown("com1") && Shown("speaker") && Shown("PC-Speaker über PIT-Kanal 2, still"), "drivers zeigt alle Treiber mit Status");
@@ -4470,17 +4478,30 @@ namespace VibanOS.Preview
             Check(Autopilot.Parse("schritt A\nziehe ecke dateien nach mitte\nklick knopf dateien loeschen", out error) != null && Autopilot.Parse("schritt A\nklick ecke", out error) == null,
                 "ecke braucht eine App, knopf in Dateien geht");
 
+            // Vortragsansicht: Sprecher gilt ab dem nächsten Schritt, Stichpunkte gehören zum Schritt davor.
+            Autopilot talk = Autopilot.Parse("sprecher Anna\nschritt A\nnotiz eins\nnotiz zwei\nschritt B\nsprecher Ben\nnotiz drei\nschritt C", out error);
+            Check(talk != null && talk.Slides[0].Speaker == "Anna" && talk.Slides[1].Speaker == "Anna" && talk.Slides[2].Speaker == "Ben"
+                && string.Join("|", talk.Slides[0].Notes) == "eins|zwei" && string.Join("|", talk.Slides[1].Notes) == "drei" && talk.Slides[2].Notes.Count == 0,
+                "sprecher gilt ab dem nächsten Schritt, notiz sammelt Stichpunkte je Schritt");
+            Check(Autopilot.Parse("notiz eins\nschritt A", out error) == null && error.StartsWith("Zeile 1: Zuerst kommt"), "notiz braucht einen Schritt");
+            bool noted = true;
+            foreach (Slide slide in show.Slides)
+                if (slide.Speaker == "" || slide.Notes.Count == 0) { noted = false; Console.WriteLine("Ohne Sprecher oder Stichpunkte: " + slide.Title); }
+            Check(noted, "Jeder Schritt des eingebauten Ablaufs hat einen Sprecher und Stichpunkte");
+
             desktop.Open(Icons.Terminal);
             Settle();
             OS.Shell.Clear();
             OS.Shell.Execute("vorfuehrung 99");
             Check(Last().Style == LineStyle.Error && Last().Text == "Die Vorführung hat nur " + show.Slides.Count + " Schritte.", "vorfuehrung lehnt einen Schritt ab, den es nicht gibt");
 
-            // Leertaste mitten im Schritt: Der Rest geschieht sofort. Escape beendet.
-            Type("vorfuehrung 2\n");
+            // Leertaste mitten im Schritt: Der Rest geschieht sofort. Escape beendet. Der Schritt mit den angedockten Fenstern.
+            int snap = 0;
+            while (snap < show.Slides.Count && show.Slides[snap].Title != "Fenster andocken") snap++;
+            Type("vorfuehrung " + (snap + 1) + "\n");
             Play(100);
             Autopilot pilot = desktop.Pilot;
-            Check(pilot != null && pilot.Index == 1 && !pilot.Waiting, "vorfuehrung 2 beginnt beim zweiten Schritt, der Autopilot fährt los");
+            Check(pilot != null && pilot.Index == snap && !pilot.Waiting, "vorfuehrung <n> beginnt beim Schritt n, der Autopilot fährt los");
             Type(" ");
             Play(2000);
             Check(pilot.Waiting, "Leertaste mitten im Schritt erledigt den Rest sofort");
@@ -4535,6 +4556,7 @@ namespace VibanOS.Preview
 
             // Der ganze eingebaute Ablauf in Echtzeit, die Leertaste immer, wenn ein Schritt fertig ist.
             OS.Shell.Clear();
+            Platform.Hardware.Logged.Clear();
             Type("vorfuehrung\n");
             Play(100);
             pilot = desktop.Pilot;
@@ -4544,23 +4566,39 @@ namespace VibanOS.Preview
             Play(100);
             Check(desktop.Active is TerminalWindow, "Ein echter Klick, während der Autopilot wartet, geht an die Oberfläche");
             desktop.OnMouse(301, 301, false);
+            // Die Vorführung füllt den Blockbereich mit fünf Blöcken, er muss leer sein wie nach einem frischen Start.
+            while (OS.Memory.Heap.Used.Count > 0) OS.Memory.MFree(OS.Memory.Heap.Used[0].Id);
+            string saved = Path.Combine(OS.Shell.CurrentDirectory, "vortrag.txt");
+            if (File.Exists(saved)) File.Delete(saved);
             int presses = 0;
-            bool shot = false;
+            bool shot = false, fragmented = false, edited = false;
             while (desktop.Pilot != null && presses < 3 * show.Slides.Count)
             {
                 Play(50);
                 if (desktop.Pilot == null || !pilot.Waiting) continue;
-                if (pilot.Slides[pilot.Index].Title == "Deadlock" && !shot)
+                string title = pilot.Slides[pilot.Index].Title;
+                if (title == "Deadlock" && !shot)
                 {
                     shot = true;
                     Check(desktop.Active is PhilosophersWindow && ((PhilosophersWindow)desktop.Active).Cycle.Count == DiningTable.Seats,
                         "In der Vorführung entsteht der Deadlock am Tisch");
                     Shot(output, "vorfuehrung");
                 }
+                if (title == "Externe Fragmentierung" && !fragmented)
+                {
+                    fragmented = true;
+                    Check(Shown("aber die größte Lücke hat nur 4 KB"), "In der Vorführung scheitert malloc an externer Fragmentierung und sagt es");
+                }
+                if (title == "Texteditor" && !edited)
+                {
+                    edited = true;
+                    Check(Shown("Hallo aus dem Texteditor") && !(desktop.Active is EditorWindow),
+                        "In der Vorführung schreibt und sichert der Texteditor eine Datei und geht wieder zu");
+                }
                 Type(" ");
                 presses++;
             }
-            Check(desktop.Pilot == null && presses == show.Slides.Count && shot, "Die Vorführung läuft bis zum Ende durch, je Schritt eine Leertaste");
+            Check(desktop.Pilot == null && presses == show.Slides.Count && shot && fragmented && edited, "Die Vorführung läuft bis zum Ende durch, je Schritt eine Leertaste");
             Check(pilot.Missed == 0, "Jedes Ziel des eingebauten Ablaufs war da, als der Autopilot es brauchte (" + pilot.Missed + " fehlten)");
             Check(Shown("ps") && OS.Shell.History.Contains("kill $uhr") && !OS.Shell.Busy, "Die Befehle der Vorführung kamen im Terminal an");
             Check(!OS.Locks.Banker, "Am Ende schaltet die Vorführung den Banker-Algorithmus wieder aus");
@@ -4571,10 +4609,48 @@ namespace VibanOS.Preview
             Check(OS.Shell.History.Contains("sh runde.sh") && File.Exists(Path.Combine(home, "runde.sh")), "Die Vorführung schreibt ein Skript und startet es mit sh");
             Check(OS.Users.Find("gast") == null && OS.Users.Find("root") != null && OS.Shell.History.Contains("usermod -aG admin gast"),
                 "Die Vorführung legt gast an, gibt ihm admin und löscht ihn wieder, root bleibt");
+            Check(Shown("fragtest") && OS.Shell.History.Contains("mfree $f") && OS.Memory.Heap.Used.Count == 0 && OS.Memory.HeapFrame < 0,
+                "Die Vorführung zeigt die Fragmentierung und gibt am Ende alle Blöcke wieder frei");
+            Check(Shown("memdemo") && Shown("memlog"), "Die Vorführung zeigt den Speicherschutz und das Protokoll");
+            Check(OS.Shell.History.Contains("rm vortrag.txt") && !File.Exists(saved), "Die Vorführung löscht die Datei aus dem Texteditor wieder");
+            Check(!File.Exists(Path.Combine(home, "liste.txt")) && OS.Shell.History.Contains("kill $p"), "Antonios und Bastis Teil räumen ihre Dateien und Prozesse weg");
+            TalkChecks(show);
             desktop.Open(Icons.Philosophers);
             Settle();
             Click(ControlX(desktop.Active, Window.CloseButton), desktop.Active.Y + T.Size.TitleBar / 2);
             Settle();
+        }
+
+        // Vortragsansicht: Zu jedem Schritt eine Zeile JSON auf der seriellen Schnittstelle, die die Werkstatt liest. Nur ASCII,
+        // Umlaute und Anführungszeichen kommen über die Escapes von JSON unverändert an. Am Ende eine Zeile mit "ende".
+        private static void TalkChecks(Autopilot show)
+        {
+            List<string> lines = Platform.Hardware.Logged.FindAll(l => l.StartsWith(Autopilot.Tag));
+            bool ascii = true, ordered = lines.Count == show.Slides.Count + 1;
+            for (int i = 0; i < lines.Count; i++)
+            {
+                foreach (char c in lines[i]) if ((c > '~' || c < ' ') && c != '\n') ascii = false;
+                if (!ordered || i == show.Slides.Count) continue;
+                using var doc = System.Text.Json.JsonDocument.Parse(lines[i].Substring(Autopilot.Tag.Length));
+                var o = doc.RootElement;
+                Slide slide = show.Slides[i];
+                List<string> notes = new List<string>();
+                foreach (var n in o.GetProperty("notizen").EnumerateArray()) notes.Add(n.GetString());
+                bool hasNext = o.TryGetProperty("weiter", out var next);
+                ordered = o.GetProperty("schritt").GetInt32() == i + 1 && o.GetProperty("von").GetInt32() == show.Slides.Count
+                    && o.GetProperty("titel").GetString() == slide.Title && o.GetProperty("sprecher").GetString() == slide.Speaker
+                    && o.GetProperty("text").GetString() == slide.Text && string.Join("|", notes) == string.Join("|", slide.Notes)
+                    && hasNext == (i + 1 < show.Slides.Count) && (!hasNext || next.GetString() == show.Slides[i + 1].Title);
+            }
+            Check(ordered && lines[lines.Count - 1] == Autopilot.Tag + "{\"ende\":true}\n",
+                "Die Vorführung meldet jeden Schritt einmal mit Titel, Sprecher, Text und Stichpunkten, am Ende ihr Ende (" + lines.Count + " Zeilen)");
+            Check(ascii, "Die Meldungen der Vorführung bestehen nur aus ASCII");
+            int niclas = show.Slides.FindIndex(sl => sl.Title == "Fenstergröße"), basti = show.Slides.FindIndex(sl => sl.Title == "Texteditor");
+            Check(niclas > 0 && show.Slides[niclas - 1].Speaker == "Antonio" && show.Slides[niclas].Speaker == "Niclas" && show.Slides[basti].Speaker == "Basti",
+                "Der eingebaute Ablauf wechselt von Antonio zu Niclas und Basti");
+            var b = new System.Text.StringBuilder();
+            Autopilot.Json(b, "a\"b\\c\nä€");
+            Check(b.ToString() == @"""a\""b\\c\u000a\u00e4\u20ac""", "Json schreibt Anführungszeichen, Rückstriche, Steuerzeichen und Umlaute als Escapes");
         }
 
         // Mitteilungen (VIB-34): Befehl, Bewegung, Stapel, Zentrale, Prozesse, Speicherschutz, Platte, Nutzer, Sperre.
@@ -4582,25 +4658,6 @@ namespace VibanOS.Preview
         {
             NotificationCenter notices = desktop.Notices;
             notify = true;
-        // Die Suche (VIB-33): Rechner, Treffer, Tasten, Maus, Rechte.
-        private static void SpotlightChecks(string output)
-        {
-            string[] sums =
-            {
-                "12*7", "84", "2+3*4", "14", "(2 + 3) * 4", "20", "-3*-2", "6", "0,1+0.2", "0,3", "10/4", "2,5", "1/3", "0,33333333", "2/3", "0,66666667",
-                "1/3*3", "1", "5-8", "-3", "0-1/1000000000", "0", "1999999999/2000000000", "1", "8-3-2", "3",
-                "12", null, "-5", null, "12*", null, "1/0", null, "(1+2", null, "1+2)", null, "a+b", null, "1..2+1", null, ",+1", null, "", null,
-                "999999999999999*999999999999999", null, "1234567890123456+1", null,
-            };
-            for (int i = 0; i < sums.Length; i += 2)
-                Check(Calculator.Evaluate(sums[i]) == sums[i + 1], "Rechner: " + sums[i] + " ergibt " + (sums[i + 1] ?? "nichts") + ", nicht " + Calculator.Evaluate(sums[i]));
-
-            Spotlight search = desktop.Spotlight;
-            string home = OS.Users.Current.HomeDirectory;
-            Directory.CreateDirectory(Vfs.Combine(home, "reise"));
-            string list = Vfs.Combine(Vfs.Combine(home, "reise"), "packliste.txt");
-            File.WriteAllText(list, "Zahnbürste");
-            OS.Shell.Clear();
             for (int i = 0; i < Icons.Count; i++)
             {
                 desktop.Open(i);
@@ -4749,6 +4806,31 @@ namespace VibanOS.Preview
             for (int y = T.Size.MenuBar + T.Space.S; y < 2 * T.Size.DockIcon; y++)
                 for (int x = screen.Width - T.Size.Notification; x < screen.Width; x++) sum = sum * 31 + screen.Pixels[y * screen.Width + x];
             return sum;
+        }
+
+        // Die Suche (VIB-33): Rechner, Treffer, Tasten, Maus, Rechte.
+        private static void SpotlightChecks(string output)
+        {
+            string[] sums =
+            {
+                "12*7", "84", "2+3*4", "14", "(2 + 3) * 4", "20", "-3*-2", "6", "0,1+0.2", "0,3", "10/4", "2,5", "1/3", "0,33333333", "2/3", "0,66666667",
+                "1/3*3", "1", "5-8", "-3", "0-1/1000000000", "0", "1999999999/2000000000", "1", "8-3-2", "3",
+                "12", null, "-5", null, "12*", null, "1/0", null, "(1+2", null, "1+2)", null, "a+b", null, "1..2+1", null, ",+1", null, "", null,
+                "999999999999999*999999999999999", null, "1234567890123456+1", null,
+            };
+            for (int i = 0; i < sums.Length; i += 2)
+                Check(Calculator.Evaluate(sums[i]) == sums[i + 1], "Rechner: " + sums[i] + " ergibt " + (sums[i + 1] ?? "nichts") + ", nicht " + Calculator.Evaluate(sums[i]));
+
+            Spotlight search = desktop.Spotlight;
+            string home = OS.Users.Current.HomeDirectory;
+            Directory.CreateDirectory(Vfs.Combine(home, "reise"));
+            string list = Vfs.Combine(Vfs.Combine(home, "reise"), "packliste.txt");
+            File.WriteAllText(list, "Zahnbürste");
+            OS.Shell.Clear();
+            for (int i = 0; i < Icons.Count; i++)
+            {
+                desktop.Open(i);
+                Settle();
                 Check(desktop.Active.Title == Icons.Title(i), "Die Suche nennt die App wie ihr Fenster: " + Icons.Title(i));
                 Click(ControlX(desktop.Active, Window.CloseButton), desktop.Active.Y + T.Size.TitleBar / 2);
                 Settle();

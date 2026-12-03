@@ -120,7 +120,7 @@ Mehr dazu: [Speicherverwaltung](speicherverwaltung.html). Adressen gehen dezimal
 
 | Aufruf | Was er tut | Beispiel | Recht |
 | -- | -- | -- | -- |
-| `malloc <größe>` | Block belegen, in Byte oder mit `K` | `malloc 4K` | |
+| `malloc <größe>` | Block belegen, in Byte oder mit `K`. Die Blocknummer steht danach in `$!` | `malloc 4K` | |
 | `mfree <id>` | Block freigeben | `mfree 2` | |
 | `memmap` | Blockbereich als Karte und Liste | `memmap` | |
 | <code>strategy first&#124;best&#124;worst</code> | Vergabestrategie zeigen oder umschalten | `strategy best` | |
@@ -209,7 +209,7 @@ Mehr dazu: [Skripte](skripte.html)
 | <code>sh [-x&#124;-p] &lt;skript&gt;</code> | Skript Zeile für Zeile ausführen, `-x` zeigt jede Zeile, `-p` nur den Text. `demo.sh` ist eingebaut. | `sh demo.sh` | |
 | `sleep <sekunden>` | Warten, auch `0.5`, höchstens 600 | `sleep 2` | |
 | `set` | Variablen anzeigen. Setzen mit `name=wert`, lesen mit `$name`. | `set` | |
-| `vorfuehrung [schritt] [datei]` | Vorführung mit Autopilot, Leertaste: nächster Schritt, Escape: Ende. Ohne Datei `vorfuehrung.txt` im aktuellen Ordner oder der eingebaute Ablauf. Mehr unter [Vorführung](vorfuehrung.html#autopilot) | `vorfuehrung 14` | |
+| `vorfuehrung [schritt] [datei]` | Vorführung mit Autopilot, Leertaste: nächster Schritt, Escape: Ende. Ohne Datei `vorfuehrung.txt` im aktuellen Ordner oder der eingebaute Ablauf. Mehr unter [Vorführung](vorfuehrung.html#autopilot) | `vorfuehrung 22` | |
 
 ## Netzwerk
 
