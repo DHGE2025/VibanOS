@@ -4,6 +4,7 @@ using VibanOS.Drivers;
 using VibanOS.Interrupts;
 using VibanOS.Processes;
 using VibanOS.Syscalls;
+using VibanOS.Users;
 
 namespace VibanOS.Cli.Commands
 {
@@ -35,6 +36,72 @@ namespace VibanOS.Cli.Commands
             SerialDriver serial = OS.Drivers.Find("com1") as SerialDriver;
             if (serial == null || !serial.SendMessage(Shell.Join(args, 0)))
                 shell.Error("Senden fehlgeschlagen: Der Treiber com1 läuft nicht oder die Leitung ist belegt.");
+        }
+    }
+
+    public class ReceiveCommand : Command
+    {
+        public override string Name { get { return "receive"; } }
+        public override string Description { get { return "Über COM1 empfangene Nachrichten anzeigen"; } }
+
+        public override void Execute(string[] args, Shell shell)
+        {
+            SerialDriver serial = OS.Drivers.Find("com1") as SerialDriver;
+            if (serial == null || serial.Status != DriverStatus.Running) { shell.Error("Der Treiber com1 läuft nicht."); return; }
+            if (serial.Messages.Count == 0) shell.WriteLine("Keine neuen Nachrichten.", LineStyle.Muted);
+            for (int i = 0; i < serial.Messages.Count; i++) shell.WriteLine(serial.Messages[i]);
+            serial.Messages.Clear();
+            if (serial.Dropped > 0)
+                shell.WriteLine("Verworfen (falsche Prüfsumme, zu lang oder zu viele): " + serial.Dropped, LineStyle.Muted);
+            serial.Dropped = 0;
+        }
+    }
+
+    /// <summary>
+    /// Chat mit der Gegenstelle an COM1. Jede Zeile ist die Antwort auf eine Rückfrage, die sich bis 'exit' wiederholt.
+    /// Was ankommt, zeigt der Listener des Treibers sofort, auch während man tippt.
+    /// </summary>
+    public class ChatCommand : Command
+    {
+        private const string Question = "chat> ";
+
+        public override string Name { get { return "chat"; } }
+        public override string Description { get { return "Chat mit der Gegenstelle an COM1, 'exit' beendet"; } }
+
+        public override void Execute(string[] args, Shell shell)
+        {
+            SerialDriver serial = OS.Drivers.Find("com1") as SerialDriver;
+            if (serial == null || serial.Status != DriverStatus.Running) { shell.Error("Der Treiber com1 läuft nicht."); return; }
+            shell.WriteLine("Chat über COM1. 'exit' beendet ihn.", LineStyle.Muted);
+            User user = OS.Users.Current;
+            // Ist die Rückfrage weg (etwa in einer Pipe abgelehnt) oder der Nutzer gewechselt, bleibt die Nachricht für receive.
+            serial.Listener = message =>
+            {
+                if (!shell.Asking || shell.Prompt != Question || OS.Users.Current != user) return false;
+                shell.WriteLine("Gegenstelle: " + message);
+                return true;
+            };
+            Next(shell, serial, user);
+        }
+
+        private static void Next(Shell shell, SerialDriver serial, User user)
+        {
+            shell.Ask(Question, false, text =>
+            {
+                if (text.Trim() == "exit" || OS.Users.Current != user)
+                {
+                    serial.Listener = null;
+                    shell.WriteLine("Chat beendet.", LineStyle.Muted);
+                    return;
+                }
+                if (text.Trim() != "" && !serial.SendMessage(text))
+                {
+                    serial.Listener = null;
+                    shell.Error("Senden fehlgeschlagen, Chat beendet: Der Treiber com1 läuft nicht oder die Leitung ist belegt.");
+                    return;
+                }
+                Next(shell, serial, user);
+            });
         }
     }
 

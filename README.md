@@ -117,6 +117,7 @@ docs/
 tools/
   Preview/         Selbsttest und Bildschirmfotos ohne VM
   Werkstatt/       Lokale Web-App: Branches holen, bauen und in QEMU starten
+  serial-echo.py   Gegenstelle für send, receive und chat über COM1
   make-fonts.py    Erzeugt die Schrift-Atlanten (Graphics/FontData.cs)
 ```
 

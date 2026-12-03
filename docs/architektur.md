@@ -33,7 +33,7 @@ COSMOS ruft erst `Kernel.BeforeRun()` auf (Festplatte einhängen, Teilsysteme st
 
 1. Tastatur und Maus lesen und an `Desktop` weiterreichen.
 2. `Desktop.Frame()`: Hat sich etwas geändert, werden die geänderten Bereiche neu gezeichnet und angezeigt.
-3. `OS.Tick()`: Timer-Tick zählen, dann bekommt ein bereiter Prozess die CPU, bis er sie abgibt (siehe [Prozesse und Kontextwechsel](#prozesse-und-kontextwechsel)).
+3. `OS.Tick()`: Timer-Tick zählen, laufende Treiber abfragen (`Driver.Poll`, etwa COM1), dann bekommt ein bereiter Prozess die CPU, bis er sie abgibt (siehe [Prozesse und Kontextwechsel](#prozesse-und-kontextwechsel)).
 
 Danach pausiert die Schleife 10 ms, damit sie die CPU nicht ständig voll auslastet. Hat der Durchlauf selbst schon so lange gebraucht, weil er ein großes Stück neu gezeichnet hat, entfällt die Pause. Sie entfällt auch, wenn ein Prozess dran war und der Wechsel zu ihm schon gedauert hat: COSMOS vollzieht ihn erst beim nächsten Interrupt, spätestens nach 10 ms. Scheitert ein Durchlauf mit einer Ausnahme, steht die Meldung im Terminal und im seriellen Protokoll, und es geht weiter. Erst nach drei Fehlern in Folge gibt der Kernel auf, COSMOS zeigt den Fehler dann an und hält an.
 

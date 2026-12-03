@@ -115,6 +115,37 @@ SIGTERM an Prozess 2 (counter), er ist jetzt beendet.
 
 Dabei zeigen: Nach `send` steht die Zeile im Terminal des Rechners neben QEMU (zwischen den Meldungen von COSMOS). `interrupts` zweimal hintereinander, der Zähler des Timers wächst um rund 100 je Sekunde, der der Tastatur mit jeder Taste. Nach `signal 2 USR1` zeigt `ps`, dass der Zähler von vorn beginnt. Die Zahlen oben stammen aus dem Selbsttest, in der VM sind sie größer.
 
+### Nachrichten mit dem Host austauschen
+
+`cosmos run` verbindet COM1 selbst mit dem Terminal (`-serial stdio`). Für eine Gegenstelle über TCP startet man QEMU deshalb direkt, im Ordner `VibanOS/` nach `cosmos build`:
+
+```powershell
+qemu-system-x86_64 -M q35 -cpu max -m 512M -drive "file=output-x64/VibanOS.iso,if=none,id=cd,format=raw,readonly=on" -device "ide-cd,drive=cd,bootindex=0" -boot d -no-reboot -no-shutdown -device "ich9-ahci,id=ahci0" -drive "file=disk.img,if=none,id=d0,format=raw" -device "ide-hd,drive=d0,bus=ahci0.0" -vga vmware -netdev "user,id=net0" -device "e1000e,netdev=net0" -serial "tcp:127.0.0.1:4444,server,nowait"
+```
+
+Meldet QEMU `could not load PC BIOS`, fehlt ihm der Pfad zu seinen Dateien: `-L <ordner mit bios-256k.bin>` anhängen. Dann im Hauptordner in einem zweiten Terminal:
+
+```powershell
+python tools/serial-echo.py --host 127.0.0.1 --echo
+```
+
+In VibanOS:
+
+```
+root@VibanOS /mnt/> send Hallo vom Gast
+root@VibanOS /mnt/> receive
+Echo: Hallo vom Gast
+Grüße vom Host
+root@VibanOS /mnt/> chat
+Chat über COM1. 'exit' beendet ihn.
+chat> servus host grüße
+Gegenstelle: Echo: servus host grüße
+chat> exit
+Chat beendet.
+```
+
+„Grüße vom Host“ ist im Terminal des Skripts getippt. Das Skript zeigt nur Zeilen mit gültiger Prüfsumme und übergeht so das Protokoll von COSMOS. Mit PuTTY (Raw, Port 4444) geht es auch, dort stehen die Nachrichten aber zwischen den Meldungen von COSMOS.
+
 ## Bekannte Einschränkungen
 
 - Der Modus Kernel/User ist **simuliert**: COSMOS führt alles im Ring 0 der CPU aus, die Prüfung macht `Syscall.Invoke` in Software. Die Befehle `mode`, `runas` und `seclog` (VIB-12) gibt es noch nicht.

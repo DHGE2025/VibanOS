@@ -118,6 +118,8 @@ namespace VibanOS.Cli
             shell.Register(new OutbCommand());
             shell.Register(new BeepCommand());
             shell.Register(new SendCommand());
+            shell.Register(new ReceiveCommand());
+            shell.Register(new ChatCommand());
             shell.Register(new SyscallsCommand());
             shell.Register(new StraceCommand());
             shell.Register(new SyscallCommand());

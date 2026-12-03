@@ -28,6 +28,9 @@ namespace VibanOS.Drivers
         {
             Status = DriverStatus.Stopped;
         }
+
+        /// <summary>Holt ab, was am Gerät wartet. Läuft in jedem Durchlauf der Kernel-Schleife und darf nicht warten.</summary>
+        public virtual void Poll() { }
     }
 
     /// <summary>Zentrale Treiberverwaltung: registrieren, starten, stoppen, auflisten.</summary>
@@ -56,6 +59,13 @@ namespace VibanOS.Drivers
             if (d == null) return false;
             d.Stop();
             return true;
+        }
+
+        /// <summary>Fragt alle laufenden Treiber ab (OS.Tick).</summary>
+        public void Poll()
+        {
+            for (int i = 0; i < All.Count; i++)
+                if (All[i].Status == DriverStatus.Running) All[i].Poll();
         }
     }
 }

@@ -63,7 +63,7 @@ namespace VibanOS.Core
         }
 
         /// <summary>
-        /// Ein Durchlauf der Kernel-Schleife: Timer-Tick, ein Schritt eines Shell-Befehls, der in Schritten arbeitet (rm -r,
+        /// Ein Durchlauf der Kernel-Schleife: Timer-Tick, Treiber abfragen (COM1), ein Schritt eines Shell-Befehls, der in Schritten arbeitet (rm -r,
         /// cp -r), dann bekommt ein bereiter Prozess die CPU, bis er sie abgibt.
         /// false: Kein Prozess hatte die CPU, weil keiner bereit war oder der gewählte kein Programm hat (ein Fenster).
         /// </summary>
@@ -71,6 +71,7 @@ namespace VibanOS.Core
         {
             Ticks++;
             if (!Interrupts.TimerRunning) Interrupts.Raise(InterruptManager.Timer);
+            Drivers.Poll();
             Shell.Tick();
             return Processes.Tick();
         }
