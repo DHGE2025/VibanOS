@@ -9,6 +9,7 @@ using VibanOS.Cli.Commands;
 using VibanOS.Core;
 using VibanOS.Drivers;
 using VibanOS.FileSystem;
+using VibanOS.Games;
 using VibanOS.Graphics;
 using VibanOS.Gui;
 using VibanOS.Interrupts;
@@ -2133,6 +2134,7 @@ namespace VibanOS.Preview
 
             SessionLockChecks(output);
             PhilosopherChecks(output);
+            SnakeChecks(output);
             PresentationChecks(output);
             Directory.SetCurrentDirectory(output);
             // Aufräumen kippt den bestandenen Test nicht: Unter Windows lässt sich ein Ordner nicht löschen, solange ein
@@ -4228,6 +4230,154 @@ namespace VibanOS.Preview
             Click(ControlX(win, Window.CloseButton), win.Y + T.Size.TitleBar / 2);
             Settle();
             Check(OS.Processes.All.Count == pids - DiningTable.Seats - 1 && Seated(table) == 0, "Geht die App zu, enden auch die Philosophen");
+        }
+
+        // Das Spiel Schlange (VIB-35): Fenster und Prozess, Regeln, Pause, Bestenliste je Nutzer auf der Platte.
+        private static void SnakeChecks(string output)
+        {
+            Settings.SaverMinutes = 0;
+            User user = OS.Users.Current;
+            string file = Vfs.Combine(user.HomeDirectory, HighScores.FileName);
+            desktop.Open(Icons.Snake);
+            SnakeWindow win = (SnakeWindow)desktop.Active;
+            SnakeGame game = win.Game;
+            OS.Shell.Execute("ps");
+            Check(win.Process == game && OS.Processes.Get(game.Id) == game && Shown("schlange"), "Schlange ist der Prozess ihres Fensters, ps zeigt sie");
+            Play(500);
+            Check(game.Phase == GameState.Ready && game.State == ProcessState.Blocked, "Vor dem Start blockiert sich der Prozess und kostet keine CPU");
+            Shot(output, "schlange-start");
+
+            // Ein Zug nach der Uhr, auch neben anderen Prozessen gleich schnell.
+            int head = game.Body[0];
+            game.Page = 0;
+            Press(Key.Right);
+            Play(1000);
+            int alone = game.Body[0] - head;
+            Check(alone >= 5 && alone <= 7, "Die Schlange zieht nach der Uhr, rund sechs Felder in der ersten Sekunde");
+            Press(Key.Escape);
+            Play(500);
+            Check(game.Phase == GameState.Paused && game.State == ProcessState.Blocked && game.Body[0] - head == alone, "Escape macht Pause");
+            List<Process> load = new List<Process>();
+            for (int i = 0; i < 6; i++) load.Add(OS.Processes.Start(new CounterProcess()));
+            head = game.Body[0];
+            Type(" ");
+            Play(1000);
+            Check(Math.Abs(game.Body[0] - head - alone) <= 1 && load[0].Steps > 5, "Neben sechs anderen Prozessen läuft sie gleich schnell, und die laufen weiter");
+            foreach (Process p in load) OS.Processes.Kill(p.Id);
+
+            // Fokus weg: Pause.
+            desktop.Open(Icons.Terminal);
+            Play(100);
+            Check(game.Phase == GameState.Paused, "Liegt ein anderes Fenster vorn, macht das Spiel Pause");
+            desktop.Open(Icons.Snake);
+            Play(100);
+            Type(" ");
+            Check(game.Phase == GameState.Running, "Die Leertaste setzt das Spiel fort");
+            Press(Key.F8);
+            Play(100);
+            Check(desktop.SessionLocked && game.Phase == GameState.Paused, "Beim Sperren macht das Spiel Pause");
+            Type("geheim\n");
+            Settle();
+            Check(!desktop.SessionLocked && desktop.Active == win, "Nach dem Entsperren liegt das Spiel noch vorn");
+
+            // Regeln, Zug für Zug ohne Uhr.
+            game.Reset();
+            game.Page = game.Body[0] + 1;
+            game.Move();
+            Check(game.Body.Count == SnakeGame.StartLength + 1 && game.Points == SnakeGame.PagePoints && game.Page >= 0 && !game.Body.Contains(game.Page),
+                "Eine Seite bringt Punkte und ein Feld Länge, die nächste liegt frei");
+            game.Turn(SnakeGame.Left);
+            game.Page = 0;
+            game.Move();
+            Check(game.Direction == SnakeGame.Right, "Umkehren geht nicht");
+            for (int i = 0; i < 4; i++)
+            {
+                game.Page = game.Body[0] + 1;
+                game.Move();
+            }
+            Check(game.Pages == SnakeGame.PagesPerFree && game.Free >= 0 && game.FreeLeft == SnakeGame.FreeMoves, "Nach fünf Seiten erscheint ein free");
+            game.Page = 0;
+            game.Free = game.Body[0] + 1;
+            int length = game.Body.Count;
+            game.Move();
+            Check(game.Body.Count == length - SnakeGame.FreeLength && game.Free < 0 && game.Points == 5 * SnakeGame.PagePoints + SnakeGame.FreePoints,
+                "Das free bringt Punkte und verkürzt die Schlange");
+            game.Free = 1;
+            game.FreeLeft = 2;
+            game.Turn(SnakeGame.Down);
+            game.Move();
+            Check(game.Free == 1, "Ein free bleibt seine Züge lang liegen");
+            game.Move();
+            Check(game.Free < 0, "Danach verschwindet es");
+
+            // Dem eigenen Schwanzende darf sie folgen, in den Körper nicht.
+            int[] circle = { SnakeGame.Down, SnakeGame.Left, SnakeGame.Up, SnakeGame.Right };
+            game.Reset();
+            game.Page = 0;
+            for (int i = 0; i < 8; i++) { game.Turn(circle[i % 4]); game.Move(); }
+            Check(game.Phase == GameState.Running && game.Body.Count == SnakeGame.StartLength, "Mit Länge vier kann sie im Kreis ihrem Schwanzende folgen");
+            game.Reset();
+            game.Page = game.Body[0] + 1;
+            game.Move();
+            game.Page = 0;
+            for (int i = 0; i < 3; i++) { game.Turn(circle[i]); game.Move(); }
+            Check(game.Phase == GameState.Over && game.Reason.StartsWith("Stapelüberlauf") && game.Body.Count == 5, "Im eigenen Körper ist das Spiel zu Ende");
+            Settle();
+            Check(win.Scores.Count == 1 && File.ReadAllText(file) == "10;" + HighScores.Today() + "\n",
+                "Das Ergebnis steht in der Bestenliste und in der Datei im Home-Ordner");
+            Settle();
+            Check(win.Scores.Count == 1, "Ein Spiel zählt nur einmal");
+            Press(Key.Right);
+            Check(game.Phase == GameState.Over, "Nach dem Ende startet eine Pfeiltaste nicht sofort neu");
+
+            // Gegen die Wand, vom Prozess selbst gezogen, mit Bild vom Spiel und vom Ende.
+            ClickTarget(win, SnakeWindow.StartButton);
+            Check(game.Phase == GameState.Running && game.Points == 0, "Der Knopf startet ein neues Spiel");
+            for (int i = 0; i < 9; i++)
+            {
+                game.Page = game.Body[0] + 1;
+                game.Move();
+            }
+            game.Page = 6 * SnakeGame.Columns + 8;
+            game.Free = 14 * SnakeGame.Columns + 5;
+            game.FreeLeft = SnakeGame.FreeMoves;
+            game.Turn(SnakeGame.Down);
+            for (int i = 0; i < 3; i++) game.Move();
+            game.Turn(SnakeGame.Left);
+            for (int i = 0; i < 3; i++) game.Move();
+            Shot(output, "schlange");
+            Play(6000);
+            Check(game.Phase == GameState.Over && game.Reason.StartsWith("Speicherschutz") && win.Scores.Count == 2 && win.Scores[0].Points == 90,
+                "An der Wand ist das Spiel zu Ende, das bessere Ergebnis steht oben");
+            Shot(output, "schlange-ende");
+
+            // Beendet, neu geöffnet, kaputte Datei.
+            OS.Shell.Execute("kill " + game.Id);
+            Settle();
+            Check(!(desktop.Active is SnakeWindow) && OS.Processes.Get(game.Id) == null, "kill beendet das Spiel und schließt das Fenster");
+            desktop.Open(Icons.Snake);
+            win = (SnakeWindow)desktop.Active;
+            Check(win.Scores.Count == 2 && win.Scores[0].Points == 90, "Die Bestenliste kommt beim nächsten Öffnen von der Platte");
+            File.WriteAllText(file, "quatsch\n-5;01.01.2026\n30;01.01.2026\n;;\n99999999999;01.01.2026\n50;01.01.2026\n30;02.01.2026\n1;01.01.2026\n2;01.01.2026\n3;01.01.2026\n");
+            List<Score> read = HighScores.Load(user);
+            Check(read.Count == HighScores.Count && read[0].Points == 50 && read[1].Date == "01.01.2026" && read[2].Date == "02.01.2026" && read[4].Points == 2,
+                "Aus einer kaputten Datei zählt nur, was ein Ergebnis ist, höchstens fünf, das beste zuerst");
+            Check(HighScores.Add(read, 1, "03.01.2026") == -1 && HighScores.Add(read, 40, "03.01.2026") == 1 && read.Count == HighScores.Count,
+                "Ein neues Ergebnis verdrängt das schlechteste");
+
+            // Ein anderer Nutzer bekommt sein eigenes Spiel und seine eigene Liste.
+            Type(" ");
+            Check(win.Game.Phase == GameState.Running && OS.Users.Find("anna") != null, "Das Spiel läuft, anna gibt es");
+            File.Delete(Vfs.Combine(OS.Users.Find("anna").HomeDirectory, HighScores.FileName));
+            OS.Users.Current = OS.Users.Find("anna");
+            Settle();
+            Check(win.Scores.Count == 0 && win.Game.Phase == GameState.Ready, "Nach einem Nutzerwechsel beginnt das Spiel von vorn, mit der Bestenliste des neuen Nutzers");
+            OS.Users.Current = user;
+            Settle();
+            Click(ControlX(win, Window.CloseButton), win.Y + T.Size.TitleBar / 2);
+            Settle();
+            Check(OS.Processes.Get(win.Game.Id) == null, "Geht das Fenster zu, endet das Spiel");
+            File.Delete(file);
         }
 
         // Vorführung mit Autopilot (VIB-40): Ablauf lesen, Fehler melden, Leertaste und Escape, der ganze eingebaute Ablauf.
