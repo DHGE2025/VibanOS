@@ -17,6 +17,10 @@ So sieht es zusammengesetzt aus:
 
 ![Sperren über das V-Menü](sperrmenue.png)
 
+![Mitteilungen](mitteilungen.png)
+
+![Mitteilungszentrale](mitteilungszentrale.png)
+
 ![Bildschirmschoner in den Systemeinstellungen](bildschirmschoner-einstellungen.png)
 
 ![Systemeinstellungen](einstellungen.png)
@@ -160,6 +164,7 @@ Eingabefelder sind Pillen: Der Radius ist die halbe Höhe.
 | `Size.ResizeCorner` | 12 | So weit reicht eine Ecke an beiden Rändern entlang |
 | `Size.SnapEdge` | 4 | So nah am Bildschirmrand dockt ein gezogenes Fenster an |
 | `Size.SnapCorner` | 48 | So weit reicht eine Ecke beim Andocken an den Rändern entlang |
+| `Size.Notification` | 320 | Breite einer Mitteilung und der Mitteilungszentrale |
 | `Size.Seat`, `Size.Plate` | 56, 30 | Platz eines Philosophen und sein Teller in der App Philosophen |
 | `Size.Fork` | 26 | Länge einer Gabel, breit ist sie `Space.XS` |
 | `Size.Caption` | 880 | Tafel der Vorführung: so breit höchstens, sonst Bildschirmbreite minus 2 × `Space.XXL` |
@@ -192,6 +197,8 @@ Fenster bewegen sich kurz und ruhig, nie verspielt. Die Werte stehen in `T.Motio
 | `Motion.Shake` | 400 ms | Falsches Passwort oder Eingabe: Das Feld schüttelt sich dreimal um höchstens `Space.S`, immer schwächer, wie bei macOS |
 | `Motion.Hover` | 120 ms | Nutzerbild unter der Maus: In der Nutzerwahl wächst es um `Space.XS` je Seite und bekommt den Ring in `Accent`, auf der Anmeldung zeigt ein Ring in `TextTertiary`, dass es klickbar ist |
 | `Motion.Fade` | 150 ms | Neuer Platzhalter im Feld (nächster Schritt beim Anlegen, Passwort wiederholen) blendet ein |
+| `Motion.Notify` | 300 ms | Mitteilung: gleitet von rechts herein und blendet ein, rückt auf, wenn eine kommt oder geht, und gleitet wieder hinaus. Bremst zum Ende |
+| `Motion.NotifyStay` | 5000 ms | So lange steht eine Mitteilung dazwischen |
 | `Motion.Fork` | 250 ms | Philosophen: Eine Gabel wandert zum Teller dessen, der sie nimmt, und zurück in die Mitte, bremst zum Ende |
 | `Motion.PointerMin`, `Motion.PointerMax` | 300 ms, 800 ms | Vorführung: Der Zeiger fährt zum Ziel, beschleunigt und bremst. Ein kurzer Weg dauert `PointerMin`, einer über den ganzen Bildschirm `PointerMax` |
 | `Motion.Click` | 110 ms | Vorführung: Pause vor dem Klick, so lange bleibt die Taste gedrückt |
@@ -224,6 +231,8 @@ Fenster bewegen sich kurz und ruhig, nie verspielt. Die Werte stehen in `T.Motio
 - **Sperrbildschirm**: Der aktuelle Hintergrund wird mit `Scrim` abgedunkelt. Datum und Uhrzeit stehen in `Fonts.Display`. Nutzerbild, Passwortfeld und Fehlermeldungen folgen der Anmeldung.
 - **Bildschirmschoner**: Nach der gewählten Zeit deckt `Shadow` den Bildschirm schwarz ab. Eine Eingabe zeigt wieder das Passwortfeld. Die Wartezeit ist eine breite Auswahl im Bereich Erscheinungsbild.
 - **V-Menü**: Klick auf das Logo öffnet unter der Menüleiste eine Tafel in `TitleBar` mit Radius `M` und Rahmen in `Border`. In der Zeile stehen die Aktion in `Fonts.Body` und das Kürzel in `Fonts.Caption`.
+- **Mitteilungen** (`Gui/NotificationCenter.cs`): oben rechts unter der Menüleiste, Abstand `Space.S` zum Rand und untereinander, `Size.Notification` breit, in `TitleBar` mit Rahmen in `Border`, Radius `M` und dem Schatten des Docks, Innenrand `Space.M`. Titel in `Fonts.Strong`, rechts die Uhrzeit in `Fonts.Caption` und `TextSecondary`, darunter höchstens zwei Zeilen Text in `TextSecondary`, der Rest wird gekürzt. Die neueste steht oben, höchstens drei zugleich. Ein Klick schickt eine weg.
+- **Mitteilungszentrale**: Klick auf die Uhr, die dabei auf `Raised` mit Radius `S` steht wie das Logo beim V-Menü. An derselben Stelle wie die Mitteilungen eine Tafel in `TitleBar` mit Rahmen, Radius `M` und Fensterschatten. Oben „MITTEILUNGEN“ in `Fonts.Caption`, darunter die letzten Mitteilungen im selben Aufbau, getrennt durch `Separator`, so viele über das Dock passen. Ist keine da, steht dort „Keine Mitteilungen“ in `TextTertiary`.
 - **Schalter**: Pille `Size.ToggleWidth` × `Size.ToggleHeight`, an in `Accent`, aus in `Track`, weißer Knopf (`TextOnAccent`).
 - **Auswahl** (zwei Felder, z. B. Deutsch/US): Pille in `Sunken`, das gewählte Feld in `Raised` und `Fonts.Strong`, das andere in `TextSecondary`.
 - **Auflösungen**: Felder in drei Spalten, Höhe `Size.Field`, Radius `S`. Die aktuelle Auflösung in `Accent`, die übrigen in `Grouped` mit Rahmen.
@@ -241,4 +250,4 @@ Die Bilder der Sitzungssperre schreibt Preview als `sperrbildschirm.png`, `sperr
 dotnet run --project tools/Preview
 ```
 
-Das schreibt die Bilder nach `preview/`. Nach einer Änderung am Design `designsheet.png`, `4-schreibtisch.png` (als `schreibtisch.png`), `1-anmeldung.png` (als `anmeldung.png`), `5-minimieren.png` (als `minimieren.png`), `6-einstellungen.png` (als `einstellungen.png`), `einstellungen-hintergrund.png`, `9-dateien.png` (als `dateien.png`), `9-editor.png` (als `editor.png`), `9-editor-frage.png` (als `editor-frage.png`), `philosophen.png`, `philosophen-deadlock.png` und `vorfuehrung.png` von dort nach `docs/design/` kopieren.
+Das schreibt die Bilder nach `preview/`. Nach einer Änderung am Design `designsheet.png`, `4-schreibtisch.png` (als `schreibtisch.png`), `1-anmeldung.png` (als `anmeldung.png`), `5-minimieren.png` (als `minimieren.png`), `6-einstellungen.png` (als `einstellungen.png`), `einstellungen-hintergrund.png`, `9-dateien.png` (als `dateien.png`), `9-editor.png` (als `editor.png`), `9-editor-frage.png` (als `editor-frage.png`), `philosophen.png`, `philosophen-deadlock.png`, `mitteilungen.png`, `mitteilungszentrale.png` und `vorfuehrung.png` von dort nach `docs/design/` kopieren.

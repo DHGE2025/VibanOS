@@ -172,7 +172,9 @@ namespace VibanOS.Gui
         private void ReadSpace()
         {
             ulong total, free;
-            space = Hardware.DiskSpace(out total, out free) ? ", " + Text.Bytes(free) + " verfügbar" : "";
+            bool known = Hardware.DiskSpace(out total, out free);
+            space = known ? ", " + Text.Bytes(free) + " verfügbar" : "";
+            if (known) Notifications.CheckDisk(total, free);
         }
 
         private void Add(string[] paths, bool isFolder)

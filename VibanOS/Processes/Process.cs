@@ -50,6 +50,9 @@ namespace VibanOS.Processes
 
         public readonly Mailbox Mailbox = new Mailbox();
 
+        /// <summary>Sein Ende meldet keine Mitteilung (VIB-34), etwa weil der Nutzer gerade selbst das Fenster schließt.</summary>
+        public bool Quiet;
+
         /// <summary>Stack und Register des Prozesses. null, bevor er zum ersten Mal läuft und nachdem er beendet ist.</summary>
         public Context Context;
 

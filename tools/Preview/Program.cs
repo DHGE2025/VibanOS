@@ -2067,6 +2067,7 @@ namespace VibanOS.Preview
             SessionLockChecks(output);
             PhilosopherChecks(output);
             PresentationChecks(output);
+            NotificationChecks(output);
             Directory.SetCurrentDirectory(output);
             // Aufräumen kippt den bestandenen Test nicht: Unter Windows lässt sich ein Ordner nicht löschen, solange ein
             // anderes Programm (Virenscanner) darin noch eine Datei offen hält.
@@ -2237,8 +2238,13 @@ namespace VibanOS.Preview
 
         private static bool Draw() { return Draw(screen); }
 
+        // Nur NotificationChecks schaltet die Mitteilungen ein (VIB-34). Sonst stünde auf den Bildern und unter den Klicks der
+        // übrigen Prüfungen, welcher Prozess gerade endet.
+        private static bool notify;
+
         private static bool Draw(Surface front)
         {
+            if (!notify) Notifications.Items.Clear();
             int second = DateTime.Now.Second;
             int[] before = (int[])front.Pixels.Clone();
             bool shown = desktop.Frame(front);
@@ -4286,6 +4292,161 @@ namespace VibanOS.Preview
             Settle();
             Click(ControlX(desktop.Active, Window.CloseButton), desktop.Active.Y + T.Size.TitleBar / 2);
             Settle();
+        }
+
+        // Mitteilungen (VIB-34): Befehl, Bewegung, Stapel, Zentrale, Prozesse, Speicherschutz, Platte, Nutzer, Sperre.
+        private static void NotificationChecks(string output)
+        {
+            NotificationCenter notices = desktop.Notices;
+            notify = true;
+            for (int i = 0; i < Icons.Count; i++)
+            {
+                desktop.Open(i);
+                Settle();
+                if (i != Icons.Terminal) Click(ControlX(desktop.Active, Window.CloseButton), desktop.Active.Y + T.Size.TitleBar / 2);
+                Settle();
+            }
+            Check(notices.Count == 0, "Wer ein Fenster selbst schließt, bekommt dafür keine Mitteilung");
+            desktop.Open(Icons.Terminal);
+            Settle();
+            Type("clear\n");
+            desktop.OnMouse(400, 600, false);
+
+            int bx = screen.Width - T.Space.S - T.Size.Notification / 2, by = T.Size.MenuBar + T.Space.S + T.Space.M;
+            Type("notify\n");
+            Check(Last().Style == LineStyle.Error && Notifications.Items.Count == 0, "notify ohne Text meldet den Aufruf");
+            long empty = BannerArea();
+            Type("notify Hallo\n");
+            Draw();
+            Check(notices.Count == 1 && Notifications.Items[0].Text == "Hallo", "notify Hallo zeigt eine Mitteilung");
+            animTime += T.Motion.Notify / 3;
+            Draw();
+            long sliding = BannerArea();
+            animTime += T.Motion.Notify;
+            Draw();
+            long standing = BannerArea();
+            Check(sliding != empty && standing != sliding, "Sie gleitet herein");
+            animTime += T.Motion.NotifyStay;
+            Draw();
+            animTime += T.Motion.Notify / 3;
+            Draw();
+            Check(notices.Count == 1 && BannerArea() != standing, "Nach ein paar Sekunden gleitet sie hinaus");
+            animTime += T.Motion.Notify;
+            Draw();
+            Check(notices.Count == 0 && BannerArea() == empty, "Danach ist sie spurlos weg, ohne dass jemand etwas tut");
+
+            // Stapel
+            Type("notify eins\n");
+            Draw();
+            animTime += 500;
+            Type("notify zwei\n");
+            Draw();
+            animTime += T.Motion.Notify / 3;
+            Draw();
+            animTime += 500;
+            Draw();
+            Check(notices.Count == 2 && notices.Covers(bx, by, screen.Width, screen.Height) && notices.Covers(bx, by + 2 * T.Size.Field, screen.Width, screen.Height),
+                "Mehrere stapeln sich");
+            Window front = desktop.Active;
+            Click(bx, by);
+            animTime += 500;
+            Draw();
+            Draw();
+            Check(notices.Count == 1 && desktop.Active == front, "Ein Klick schickt eine weg und trifft kein Fenster darunter");
+            Settle();
+            Type("notify drei\nnotify vier\nnotify fünf\nnotify sechs\nnotify sieben\n");
+            Draw();
+            Check(notices.Count <= NotificationCenter.MaxBanners + 1, "Kommen viele auf einmal, erscheinen die überzähligen gar nicht erst (" + notices.Count + ")");
+            animTime += 500;
+            Draw();
+            Draw();
+            Check(notices.Count == NotificationCenter.MaxBanners, "Höchstens drei stehen zugleich da (" + notices.Count + ")");
+            animTime += T.Motion.NotifyStay + T.Motion.Notify;
+            Draw();
+            Settle();
+            Check(notices.Count == 0, "Auch ein Stapel verschwindet von selbst");
+
+            // Prozesse: jedes Ende meldet sich genau einmal.
+            Notifications.Items.Clear();
+            Type("start counter\n");
+            Process p = OS.Processes.All[OS.Processes.All.Count - 1];
+            Type("kill " + p.Id + "\n");
+            for (int i = 0; i < 5; i++) OS.Tick();
+            Check(Notifications.Items.Count == 1 && Notifications.Items[0].Title == "Prozess beendet" && Notifications.Items[0].Text == "counter (PID " + p.Id + ")",
+                "Ein mit kill beendeter Prozess meldet sich genau einmal, auch wenn er noch nie lief");
+            Type("start counter\n");
+            p = OS.Processes.All[OS.Processes.All.Count - 1];
+            for (int i = 0; i < 20; i++) OS.Tick();
+            Type("signal " + p.Id + " TERM\n");
+            for (int i = 0; i < 5; i++) OS.Tick();
+            Type("kill " + p.Id + "\n");
+            Check(Notifications.Items.Count == 2, "Signal TERM meldet sich einmal, das Aufräumen mit kill danach nicht noch einmal");
+            Process talker = OS.Processes.Start(new Script(q => Notifications.Show("Fertig", "Zeile 1\nZeile 2")));
+            Until(() => talker.State == ProcessState.Terminated);
+            Check(Notifications.Items.Count == 4 && Notifications.Items[2].Text == "Zeile 1 Zeile 2" && Notifications.Items[2].User == talker.Owner
+                && Notifications.Items[3].Title == "Prozess beendet", "Ein Prozess kann Mitteilungen zeigen, und sein eigenes Ende meldet sich");
+            Process broken = OS.Processes.Start(new Script(q => OS.Memory.ReadByte(q.Id, 1 << 20)));
+            Until(() => broken.State == ProcessState.Terminated);
+            Check(Notifications.Items.Count == 6 && Notifications.Items[4].Title == "Speicherschutz" && Notifications.Items[5].Title == "Prozess abgebrochen",
+                "Ein Verstoß gegen den Speicherschutz meldet sich, und dass der Prozess daran endet");
+            OS.Processes.Kill(talker.Id);
+            OS.Processes.Kill(broken.Id);
+
+            // Platte
+            Notifications.CheckDisk(1000, 500);
+            Notifications.CheckDisk(1000, 50);
+            Notifications.CheckDisk(1000, 40);
+            Check(Notifications.Items.Count == 7 && Notifications.Items[6].Title == "Festplatte fast voll", "Eine fast volle Platte meldet sich einmal");
+            Notifications.CheckDisk(1000, 500);
+
+            // Bild und Zentrale
+            Draw();
+            Type("notify \"Das Skript ist durchgelaufen, alle Dateien liegen jetzt im Ordner sicherung und lassen sich dort ansehen, kopieren oder löschen.\"\n");
+            Draw();
+            Shot(output, "mitteilungen");
+            Click(screen.Width - T.Space.XXL, T.Size.MenuBar / 2);
+            Check(notices.IsOpen && notices.Count == 0, "Ein Klick auf die Uhr öffnet die Mitteilungszentrale");
+            Shot(output, "mitteilungszentrale");
+            Type("notify offen\n");
+            Draw();
+            Check(notices.IsOpen && notices.Count == 0 && Notifications.Items.Count == 9, "Solange sie offen ist, kommt Neues gleich dort hinein, tippen geht weiter");
+            Press(Key.Escape);
+            Check(!notices.IsOpen, "Escape schließt sie");
+            Click(screen.Width - T.Space.XXL, T.Size.MenuBar / 2);
+            Click(200, 400);
+            Check(!notices.IsOpen, "Ein Klick daneben schließt sie");
+            for (int i = 0; i < 30; i++) Notifications.Show("Viele", "Nummer " + i);
+            Click(screen.Width - T.Space.XXL, T.Size.MenuBar / 2);
+            Settle();
+            Check(Notifications.Items.Count == Notifications.Capacity && !notices.Covers(bx, screen.Height - T.Size.DockIcon, screen.Width, screen.Height - 2 * T.Size.DockIcon),
+                "Es bleiben nur die letzten, und die Zentrale reicht nicht unter das Dock");
+            Press(Key.Escape);
+
+            // Andere Nutzer und Sperre
+            Notification own = Notifications.Items[Notifications.Items.Count - 1];
+            User root = OS.Users.Current;
+            Check(Notifications.Visible(own), "Der eigene Nutzer sieht seine Mitteilung");
+            OS.Users.Current = OS.Users.Find("anna");
+            Check(!Notifications.Visible(own), "Ein anderer Nutzer sieht sie nicht");
+            OS.Users.Current = root;
+            Press(Key.F8);
+            Notifications.Show("Gesperrt", "geheim");
+            Draw();
+            Check(notices.Count == 0, "Auf dem Sperrbildschirm erscheint keine Mitteilung");
+            Type("geheim\n");
+            Draw();
+            Check(!desktop.SessionLocked && notices.Count == 0 && Notifications.Items[Notifications.Items.Count - 1].Title == "Gesperrt",
+                "Nach dem Entsperren steht sie nur in der Zentrale");
+            notify = false;
+        }
+
+        // Die Fläche, auf der die oberste Mitteilung steht, als Zahl. Gezeichnet wird dabei nichts.
+        private static long BannerArea()
+        {
+            long sum = 17;
+            for (int y = T.Size.MenuBar + T.Space.S; y < 2 * T.Size.DockIcon; y++)
+                for (int x = screen.Width - T.Size.Notification; x < screen.Width; x++) sum = sum * 31 + screen.Pixels[y * screen.Width + x];
+            return sum;
         }
 
         private static int Heading(Surface s, string text, int x, int y)

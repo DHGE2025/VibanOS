@@ -14,6 +14,7 @@ namespace VibanOS.Cli
             shell.Register(new HelpCommand());
             shell.Register(new EchoCommand());
             shell.Register(new ClearCommand());
+            shell.Register(new NotifyCommand()); // Mitteilungen (VIB-34)
             shell.Register(new TimeCommand());
             shell.Register(new RebootCommand());
             shell.Register(new ShutdownCommand());
