@@ -620,6 +620,73 @@ befehl ping 10.0.2.2
 
 # -- Deadlocks: die speisenden Philosophen --
 
+schritt Seitentabelle und Freigeben
+text pagetable zeigt, welche Seite in welchem Rahmen liegt. free gibt eine Seite zurück, sie bleibt als nicht vorhanden
+text stehen, damit sich die Adressen der anderen Seiten nicht verschieben.
+befehl clear
+befehl pagetable $zaehler
+befehl free $zaehler 0
+befehl pagetable $zaehler
+befehl frames
+
+schritt Blöcke variabler Größe
+text Neben festen Seiten gibt es Blöcke beliebiger Größe in einem eigenen Bereich von 32 KB. Wir füllen ihn mit fünf
+text Blöcken und geben zwei davon wieder frei.
+befehl clear
+befehl strategy first
+befehl malloc 8K
+befehl a=$!
+befehl malloc 4K
+befehl b=$!
+befehl malloc 8K
+befehl c=$!
+befehl malloc 4K
+befehl d=$!
+befehl malloc 8K
+befehl e=$!
+befehl mfree $b
+befehl mfree $d
+befehl memmap
+
+schritt Externe Fragmentierung
+text 8 KB sind frei, aber in zwei Lücken zu 4 KB. Ein Block von 6 KB passt nicht, obwohl genug frei ist. Das ist
+text externe Fragmentierung, malloc sagt es selbst.
+befehl clear
+befehl memmap
+befehl malloc 6K
+befehl fragstat
+
+schritt Kompaktieren
+text compact schiebt die belegten Blöcke samt Inhalt zusammen. Aus zwei kleinen Lücken wird eine große, jetzt passt
+text der Block.
+befehl clear
+befehl compact
+befehl malloc 6K
+befehl f=$!
+befehl memmap
+
+schritt First, Best und Worst Fit
+text fragtest lässt alle drei Strategien dieselbe Folge von Anfragen abarbeiten. Hier gewinnt Best Fit, aber keine
+text Strategie ist immer die beste. Danach geben wir alle Blöcke wieder frei.
+befehl clear
+befehl fragtest
+befehl mfree $a
+befehl mfree $c
+befehl mfree $e
+befehl mfree $f
+
+schritt Speicherschutz
+text Jede Seite hat Rechte wie bei Unix. Jeder Zugriff wird vorher geprüft: fremder Speicher und Schreiben auf eine
+text schreibgeschützte Seite werden abgelehnt, der Prozess endet.
+befehl clear
+befehl memdemo
+
+schritt Protokoll der Verstöße
+text memlog listet jeden abgelehnten Zugriff. Gemeinsamer Speicher heißt: zwei Seitentabellen zeigen auf denselben
+text Rahmen, jede mit eigenen Rechten.
+befehl clear
+befehl memlog
+
 schritt Die speisenden Philosophen
 text Fünf Philosophen, fünf Gabeln. Jeder Philosoph ist ein Prozess, jede Gabel ein Betriebsmittel. Essen darf nur,
 text wer beide Gabeln neben sich hat. Grün isst, gelb wartet, grau denkt.

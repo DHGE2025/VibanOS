@@ -4546,23 +4546,39 @@ namespace VibanOS.Preview
             Play(100);
             Check(desktop.Active is TerminalWindow, "Ein echter Klick, während der Autopilot wartet, geht an die Oberfläche");
             desktop.OnMouse(301, 301, false);
+            // Die Vorführung füllt den Blockbereich mit fünf Blöcken, er muss leer sein wie nach einem frischen Start.
+            while (OS.Memory.Heap.Used.Count > 0) OS.Memory.MFree(OS.Memory.Heap.Used[0].Id);
+            string saved = Path.Combine(OS.Shell.CurrentDirectory, "vortrag.txt");
+            if (File.Exists(saved)) File.Delete(saved);
             int presses = 0;
-            bool shot = false;
+            bool shot = false, fragmented = false, edited = false;
             while (desktop.Pilot != null && presses < 3 * show.Slides.Count)
             {
                 Play(50);
                 if (desktop.Pilot == null || !pilot.Waiting) continue;
-                if (pilot.Slides[pilot.Index].Title == "Deadlock" && !shot)
+                string title = pilot.Slides[pilot.Index].Title;
+                if (title == "Deadlock" && !shot)
                 {
                     shot = true;
                     Check(desktop.Active is PhilosophersWindow && ((PhilosophersWindow)desktop.Active).Cycle.Count == DiningTable.Seats,
                         "In der Vorführung entsteht der Deadlock am Tisch");
                     Shot(output, "vorfuehrung");
                 }
+                if (title == "Externe Fragmentierung" && !fragmented)
+                {
+                    fragmented = true;
+                    Check(Shown("aber die größte Lücke hat nur 4 KB"), "In der Vorführung scheitert malloc an externer Fragmentierung und sagt es");
+                }
+                if (title == "Texteditor" && !edited)
+                {
+                    edited = true;
+                    Check(Shown("Hallo aus dem Texteditor") && !(desktop.Active is EditorWindow),
+                        "In der Vorführung schreibt und sichert der Texteditor eine Datei und geht wieder zu");
+                }
                 Type(" ");
                 presses++;
             }
-            Check(desktop.Pilot == null && presses == show.Slides.Count && shot, "Die Vorführung läuft bis zum Ende durch, je Schritt eine Leertaste");
+            Check(desktop.Pilot == null && presses == show.Slides.Count && shot && fragmented && edited, "Die Vorführung läuft bis zum Ende durch, je Schritt eine Leertaste");
             Check(pilot.Missed == 0, "Jedes Ziel des eingebauten Ablaufs war da, als der Autopilot es brauchte (" + pilot.Missed + " fehlten)");
             Check(Shown("ps") && OS.Shell.History.Contains("kill $uhr") && !OS.Shell.Busy, "Die Befehle der Vorführung kamen im Terminal an");
             Check(!OS.Locks.Banker, "Am Ende schaltet die Vorführung den Banker-Algorithmus wieder aus");
@@ -4573,6 +4589,10 @@ namespace VibanOS.Preview
             Check(OS.Shell.History.Contains("sh runde.sh") && File.Exists(Path.Combine(home, "runde.sh")), "Die Vorführung schreibt ein Skript und startet es mit sh");
             Check(OS.Users.Find("gast") == null && OS.Users.Find("root") != null && OS.Shell.History.Contains("usermod -aG admin gast"),
                 "Die Vorführung legt gast an, gibt ihm admin und löscht ihn wieder, root bleibt");
+            Check(Shown("fragtest") && OS.Shell.History.Contains("mfree $f") && OS.Memory.Heap.Used.Count == 0 && OS.Memory.HeapFrame < 0,
+                "Die Vorführung zeigt die Fragmentierung und gibt am Ende alle Blöcke wieder frei");
+            Check(Shown("memdemo") && Shown("memlog"), "Die Vorführung zeigt den Speicherschutz und das Protokoll");
+            Check(OS.Shell.History.Contains("rm vortrag.txt") && !File.Exists(saved), "Die Vorführung löscht die Datei aus dem Texteditor wieder");
             desktop.Open(Icons.Philosophers);
             Settle();
             Click(ControlX(desktop.Active, Window.CloseButton), desktop.Active.Y + T.Size.TitleBar / 2);
