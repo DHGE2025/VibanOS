@@ -14,6 +14,7 @@ namespace VibanOS.Cli
             shell.Register(new HelpCommand());
             shell.Register(new EchoCommand());
             shell.Register(new ClearCommand());
+            shell.Register(new NotifyCommand()); // Mitteilungen (VIB-34)
             shell.Register(new TimeCommand());
             shell.Register(new RebootCommand());
             shell.Register(new ShutdownCommand());
@@ -50,11 +51,19 @@ namespace VibanOS.Cli
             shell.Register(new UnblockCommand());
             shell.Register(new ContextCommand());
 
+            // Scheduling (VIB-15)
+            shell.Register(new SchedCommand());
+            shell.Register(new QuantumCommand());
+            shell.Register(new NiceCommand());
+            shell.Register(new SchedStatCommand());
+            shell.Register(new SchedTestCommand());
+
             // Synchronisation und Deadlocks (VIB-8)
             shell.Register(new LocksCommand());
             shell.Register(new DeadlockCommand());
             shell.Register(new BankerCommand());
             shell.Register(new ProdconsCommand());
+
             // Nachrichten (VIB-13)
             shell.Register(new MsgCommand());
             shell.Register(new MailboxCommand());
@@ -105,8 +114,16 @@ namespace VibanOS.Cli
 
             // Treiber, Systemaufrufe, Interrupts (VIB-9, VIB-10, VIB-11, VIB-14)
             shell.Register(new DriversCommand());
+            shell.Register(new DriverCommand());
+            shell.Register(new InbCommand());
+            shell.Register(new OutbCommand());
+            shell.Register(new BeepCommand());
             shell.Register(new SendCommand());
+            shell.Register(new ReceiveCommand());
+            shell.Register(new ChatCommand());
             shell.Register(new SyscallsCommand());
+            shell.Register(new StraceCommand());
+            shell.Register(new SyscallCommand());
             shell.Register(new InterruptsCommand());
             
             // Interrupts (VIB-14)

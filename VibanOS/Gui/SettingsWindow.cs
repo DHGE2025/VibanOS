@@ -9,18 +9,24 @@ namespace VibanOS.Gui
 {
     /// <summary>
     /// Systemeinstellungen: links die Seiten, rechts ihr Inhalt in Gruppen. Alles gilt sofort.
-    /// Anzeige (Auflösung), Erscheinungsbild (Akzentfarbe, Sekunden), Tastatur und Maus (Belegung, großer Zeiger).
+    /// Anzeige, Erscheinungsbild, Tastatur und Maus sowie das Hintergrundbild.
     /// </summary>
     public class SettingsWindow : Window
     {
         private const int Display = 0, Appearance = 1, Input = 2;
-        private static readonly string[] Pages = { "Anzeige", "Erscheinungsbild", "Tastatur & Maus" };
-        private static readonly uint[] PageColors = { T.Color.WallBlob4, T.Color.WallBlob1, T.Color.Raised };
+        internal const int BackgroundPage = 3;
+        private static readonly string[] Pages = { "Anzeige", "Erscheinungsbild", "Tastatur & Maus", "Hintergrund" };
+        private static readonly uint[] PageColors = { T.Color.WallBlob4, T.Color.WallBlob1, T.Color.Raised, T.Color.AuroraBlob4 };
         private static readonly uint[] Accents = Settings.Accents;
+        private static readonly WallpaperStyle[] Backgrounds =
+            { WallpaperStyle.Abendrot, WallpaperStyle.Nordlicht, WallpaperStyle.Tiefsee };
+        private readonly Surface[] previews = new Surface[Backgrounds.Length];
 
         // Was klickbar ist, merkt sich DrawContent, relativ zum Inhaltsbereich. So stimmt es auch, wenn eine Animation
-        // das Fenster an anderer Stelle in ein Standbild zeichnet. Seiten 0..2, sonst Bereich plus Index.
+        // das Fenster an anderer Stelle in ein Standbild zeichnet. Seiten 0..3, sonst Bereich plus Index.
         internal const int PickMode = 100, PickAccent = 200, ToggleSeconds = 300, ToggleCursor = 301, PickGerman = 400, PickUs = 401;
+
+        internal const int PickWallpaper = 500;
 
         private const int ModeColumns = 3;
         private const int SegmentWidth = 72;  // ein Feld der Auswahl Deutsch/US
@@ -86,6 +92,8 @@ namespace VibanOS.Gui
                 Settings.Width = r.Width;
                 Settings.Height = r.Height;
             }
+            else if (action >= PickWallpaper && action < PickWallpaper + Backgrounds.Length)
+                Settings.Background = Backgrounds[action - PickWallpaper];
             else if (action == ToggleSeconds) Settings.ShowSeconds = !Settings.ShowSeconds;
             else if (action == ToggleCursor) Settings.LargeCursor = !Settings.LargeCursor;
             else if (action >= PickSaver && action < PickSaver + Settings.SaverChoices.Length)
@@ -147,7 +155,7 @@ namespace VibanOS.Gui
                 DrawSaverOptions(s, left + inner - T.Space.L, ty + 2 * RowHeight);
                 ty += RowHeight;
             }
-            else
+            else if (page == Input)
             {
                 Group(s, left, ty, inner, 2);
                 Label(s, "Tastaturbelegung", left, ty);
@@ -155,8 +163,9 @@ namespace VibanOS.Gui
                 Label(s, "Großer Mauszeiger", left, ty + RowHeight);
                 Toggle(s, left + inner - T.Space.L - T.Size.ToggleWidth, ty + RowHeight, Settings.LargeCursor, ToggleCursor);
             }
+            else ty = DrawBackgrounds(s, left, ty);
             // Meldung unter dem Inhalt der Seite, nie darüber: Fehler rot, Hinweise gelb.
-            if (page != Display) ty += 2 * RowHeight + T.Space.M;
+            if (page == Appearance || page == Input) ty += 2 * RowHeight + T.Space.M;
             if (error != "") s.DrawText(Fonts.Body, error, left, ty, T.Color.Danger);
             else if (note != "") s.DrawText(Fonts.Body, note, left, ty, T.Color.Warning);
         }
@@ -225,6 +234,32 @@ namespace VibanOS.Gui
                 ty += Fonts.Body.LineHeight + T.Space.XS;
             }
             return ty;
+        }
+
+        private int DrawBackgrounds(Surface s, int left, int top)
+        {
+            int thumbW = T.Size.WallpaperThumbWidth, thumbH = T.Size.WallpaperThumbHeight;
+            int width = thumbW + 2 * T.Space.S;
+            int height = thumbH + T.Space.S + T.Size.Row;
+            for (int i = 0; i < Backgrounds.Length; i++)
+            {
+                WallpaperStyle style = Backgrounds[i];
+                if (previews[i] == null || previews[i].Scale != s.Scale)
+                {
+                    previews[i] = new Surface(thumbW, thumbH, s.Scale);
+                    Wallpaper.Render(previews[i], style);
+                }
+                int x = left + i * (width + T.Space.S);
+                bool selected = Settings.Background == style;
+                s.FillRoundRect(x, top, width, height, T.Radius.M, selected ? T.Color.Accent : T.Color.Grouped);
+                s.StrokeRoundRect(x, top, width, height, T.Radius.M, T.Color.Border);
+                s.DrawScaled(previews[i], x + T.Space.S, top + T.Space.S, thumbW, thumbH, T.Radius.S, byte.MaxValue);
+                int labelY = top + T.Space.S + thumbH + (T.Size.Row - Fonts.Body.LineHeight) / 2;
+                s.DrawTextCentered(selected ? Fonts.Strong : Fonts.Body, style.ToString(), x + width / 2, labelY,
+                    selected ? T.Color.TextOnAccent : T.Color.TextPrimary);
+                AddHot(x, top, width, height, PickWallpaper + i);
+            }
+            return top + height + T.Space.M;
         }
 
         private void DrawAccents(Surface s, int right, int centerY)

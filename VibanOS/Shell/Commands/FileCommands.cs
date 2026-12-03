@@ -5,6 +5,7 @@ using VibanOS.Core;
 using VibanOS.FileSystem;
 using VibanOS.Gui;
 using VibanOS.Platform;
+using VibanOS.Syscalls;
 using VibanOS.Users;
 
 namespace VibanOS.Cli.Commands
@@ -143,8 +144,14 @@ namespace VibanOS.Cli.Commands
         {
             string path = Target(args, shell, Access.Read);
             if (path == null) return;
-            if (!File.Exists(path)) { shell.Error("Datei nicht gefunden: " + path); return; }
-            string text = File.ReadAllText(path);
+            // Über Systemaufrufe statt direkt (VIB-11): Mit strace on sieht man open, read und close.
+            SyscallResult open = Syscall.Invoke(SyscallNumber.OpenFile, path);
+            if (open.Error != SyscallResult.Ok) { shell.Error(open.Error == SyscallResult.Failed ? (string)open.Value : open.Message); return; }
+            int fd = (int)open.Value;
+            SyscallResult read = Syscall.Invoke(SyscallNumber.Read, fd);
+            Syscall.Invoke(SyscallNumber.Close, fd);
+            if (read.Error != SyscallResult.Ok) { shell.Error(read.Message); return; }
+            string text = (string)read.Value;
             if (text != "") shell.WriteLine(text); // Eine leere Datei hat keine Zeile, wie bei <.
         }
     }
@@ -412,6 +419,7 @@ namespace VibanOS.Cli.Commands
             ulong total, free;
             if (!Vfs.Available) { shell.Error("Kein Dateisystem eingebunden."); return; }
             if (!Hardware.DiskSpace(out total, out free)) { shell.Error("Der freie Platz lässt sich nicht ermitteln."); return; }
+            Notifications.CheckDisk(total, free);
             shell.WriteLine(Vfs.Root + "  " + Text.Bytes(total) + " gesamt, " + Text.Bytes(total - free) + " belegt, " + Text.Bytes(free) + " frei");
         }
     }

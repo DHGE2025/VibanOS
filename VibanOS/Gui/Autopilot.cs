@@ -62,6 +62,7 @@ namespace VibanOS.Gui
         private bool hurry;         // Leertaste im laufenden Schritt: den Rest ohne Bewegung
         private int fromX, fromY, toX, toY, endX, endY, travel;
         private int typed, retries;
+        private long seekStart = -1; // seit wann ein Ziel fehlt, -1: keins
         private long now, shownAt;
         private bool begun;
         private long rippleAt = long.MinValue / 2;
@@ -88,7 +89,8 @@ namespace VibanOS.Gui
         /// Liest einen Ablauf, eine Anweisung je Zeile, # leitet einen Kommentar ein:
         /// schritt Überschrift · text Erklärung (mehrere Zeilen werden verbunden) · zeige Ziel · klick Ziel ·
         /// ziehe Ziel nach Ziel · tippe Text · befehl Text (tippt ins Terminal und drückt Eingabe) · taste Name · warte Sekunden.
-        /// Ziele: dock App, titel App, schliessen App, minimieren App, zoomen App, knopf App Name, rand links|rechts|oben|unten, mitte.
+        /// Ziele: dock App, titel App, schliessen App, minimieren App, zoomen App, ecke App (unten rechts, zum Größerziehen),
+        /// knopf App Name, rand links|rechts|oben|unten, mitte.
         /// null mit error, wenn eine Zeile nicht passt.
         /// </summary>
         public static Autopilot Parse(string text, out string error)
@@ -178,10 +180,10 @@ namespace VibanOS.Gui
             if (t.Length == 1 && t[0] == "mitte") return null;
             if (t.Length == 2 && t[0] == "rand")
                 return t[1] == "links" || t[1] == "rechts" || t[1] == "oben" || t[1] == "unten" ? null : "Rand ist links, rechts, oben oder unten.";
-            bool app = t.Length == 2 && (t[0] == "dock" || t[0] == "titel" || t[0] == "schliessen" || t[0] == "minimieren" || t[0] == "zoomen");
+            bool app = t.Length == 2 && (t[0] == "dock" || t[0] == "titel" || t[0] == "schliessen" || t[0] == "minimieren" || t[0] == "zoomen" || t[0] == "ecke");
             if (app || (t.Length == 3 && t[0] == "knopf"))
                 return Icons.Named(t[1]) >= 0 ? null : "Unbekannte App '" + t[1] + "'.";
-            return "Unbekanntes Ziel '" + string.Join(" ", t) + "'. Ziele: dock, titel, schliessen, minimieren, zoomen, knopf, rand, mitte.";
+            return "Unbekanntes Ziel '" + string.Join(" ", t) + "'. Ziele: dock, titel, schliessen, minimieren, zoomen, ecke, knopf, rand, mitte.";
         }
 
         private static bool KeyNamed(string name, out Key key, out char c)
@@ -304,7 +306,18 @@ namespace VibanOS.Gui
                 case Act.Drag:
                     if (stage == 0)
                     {
-                        if (!d.Locate(m.Target, out x, out y) || (m.Act == Act.Drag && !d.Locate(m.To, out endX, out endY))) { Missed++; done = true; break; }
+                        if (!d.Locate(m.Target, out x, out y) || (m.Act == Act.Drag && !d.Locate(m.To, out endX, out endY)))
+                        {
+                            // Manches Ziel erscheint erst ein Bild später (der Knopf nach der Wahl einer Zeile, eine Zeile, zu
+                            // der die Liste erst blättert). Kurz warten, dann überspringen.
+                            if (seekStart < 0) seekStart = now;
+                            if (now - seekStart < T.Motion.Seek) break;
+                            seekStart = -1;
+                            Missed++;
+                            done = true;
+                            break;
+                        }
+                        seekStart = -1;
                         Aim(d, x, y);
                         stage = 1;
                     }

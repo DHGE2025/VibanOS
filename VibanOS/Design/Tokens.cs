@@ -55,6 +55,19 @@ namespace VibanOS.Design
             public const uint WallBlob3 = 0xFFFF9552;
             public const uint WallBlob4 = 0xFF2A7BEA;
 
+            public const uint AuroraBase1 = 0xFF091F27;
+            public const uint AuroraBase2 = 0xFF133B44;
+            public const uint AuroraBlob1 = 0xFF11B59E;
+            public const uint AuroraBlob2 = 0xFF20496D;
+            public const uint AuroraBlob3 = 0xFF4D7A80;
+            public const uint AuroraBlob4 = 0xFF197E74;
+            public const uint OceanBase1 = 0xFF0D1734;
+            public const uint OceanBase2 = 0xFF17325B;
+            public const uint OceanBlob1 = 0xFF237CC6;
+            public const uint OceanBlob2 = 0xFF395387;
+            public const uint OceanBlob3 = 0xFF75B9E0;
+            public const uint OceanBlob4 = 0xFF22346D;
+
             // Symbole der App Dateien
             public const uint Folder = 0xFF5AB4F5;       // Ordner, vorn
             public const uint FolderBack = 0xFF3A8FDB;   // Ordner, Reiter und Rückseite
@@ -110,6 +123,8 @@ namespace VibanOS.Design
             public const int Sidebar = 180;     // Seitenleiste der Einstellungen und der App Dateien
             public const int ToggleWidth = 38;  // Schalter an/aus
             public const int ToggleHeight = 22;
+            public const int WallpaperThumbWidth = 112;
+            public const int WallpaperThumbHeight = 64;
             public const int Swatch = 20;       // Farbpunkt der Akzentfarbe
             public const int CursorScale = 2;   // Vergrößerung des großen Mauszeigers
             public const int ResizeGrab = 4;    // so weit greift der Fensterrand zum Ziehen, innen wie außen
@@ -118,10 +133,13 @@ namespace VibanOS.Design
             public const int WindowMinHeight = 280;
             public const int SnapEdge = 4;      // so nah am Bildschirmrand dockt ein gezogenes Fenster an
             public const int SnapCorner = 48;   // so weit reicht eine Ecke beim Andocken an den Rändern entlang
+            public const int Notification = 320; // Breite einer Mitteilung und der Mitteilungszentrale
             public const int Seat = 56;         // Platz eines Philosophen in der App Philosophen
             public const int Plate = 30;        // Teller vor jedem Platz
             public const int Fork = 26;         // Länge einer Gabel, breit ist sie Space.XS
             public const int Caption = 880;     // Erklärung der Vorführung: so breit höchstens
+            public const int Spotlight = 600;   // Tafel der Suche: so breit höchstens
+            public const int SearchField = 56;  // Höhe ihres Suchfelds
         }
 
         /// <summary>Schatten: Unschärfe, Versatz nach unten, Deckkraft (0–255).</summary>
@@ -154,6 +172,10 @@ namespace VibanOS.Design
             public const int Fade = 150;        // neuer Platzhalter im Feld blendet ein
             public const int Blink = 500;       // Einfügemarke im Feld: so lange an, dann so lange aus
 
+            // Mitteilungen
+            public const int Notify = 300;      // gleitet herein, rückt auf und gleitet hinaus
+            public const int NotifyStay = 5000; // so lange steht sie dazwischen
+
             // App Philosophen
             public const int Fork = 250;        // eine Gabel wandert zum Teller und zurück
 
@@ -163,6 +185,7 @@ namespace VibanOS.Design
             public const int Click = 110;       // Pause vor dem Klick und so lange bleibt die Taste gedrückt
             public const int Type = 45;         // je getipptem Zeichen
             public const int Settle = 400;      // Pause nach einem Befehl, bevor es weitergeht
+            public const int Seek = 1000;       // so lange wartet er auf ein Ziel, das noch nicht zu sehen ist
             public const int Ripple = 400;      // Kreis um einen Klick wächst und blendet aus
         }
     }

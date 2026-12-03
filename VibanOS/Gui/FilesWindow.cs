@@ -172,7 +172,9 @@ namespace VibanOS.Gui
         private void ReadSpace()
         {
             ulong total, free;
-            space = Hardware.DiskSpace(out total, out free) ? ", " + Text.Bytes(free) + " verfügbar" : "";
+            bool known = Hardware.DiskSpace(out total, out free);
+            space = known ? ", " + Text.Bytes(free) + " verfügbar" : "";
+            if (known) Notifications.CheckDisk(total, free);
         }
 
         private void Add(string[] paths, bool isFolder)
@@ -507,6 +509,30 @@ namespace VibanOS.Gui
             for (int i = 0; i < hot.Count; i++)
                 if (hot[i].Action == action) return new[] { X + hot[i].X + hot[i].W / 2, Y + T.Size.TitleBar + hot[i].Y + hot[i].H / 2 };
             return null;
+        }
+
+        /// <summary>
+        /// Für die Vorführung (Autopilot): die Knöpfe umbenennen und loeschen, sonst die Zeile mit diesem Namen, ohne Rücksicht
+        /// auf die Schreibweise (der Autopilot schreibt Ziele klein, FAT unterscheidet sie nicht). Wie CenterOf gilt, was beim
+        /// letzten Zeichnen zu sehen war: Die Knöpfe gibt es erst ein Bild nach der Wahl einer Zeile.
+        /// </summary>
+        public override bool Target(string name, out int x, out int y)
+        {
+            x = y = 0;
+            int action = name == "umbenennen" ? Rename : name == "loeschen" ? Delete : -1;
+            for (int i = 0; action < 0 && i < entries.Count; i++)
+                if (string.Equals(entries[i].Name, name, StringComparison.OrdinalIgnoreCase)) action = Item + i;
+            int[] center = action < 0 ? null : CenterOf(action);
+            if (center == null && action >= Item)
+            {
+                // Die Zeile gibt es, sie liegt nur außerhalb der Liste: hinblättern. Zu sehen ist sie ab dem nächsten Bild.
+                scroll = action - Item;
+                OS.Changed = true;
+            }
+            if (center == null) return false;
+            x = center[0];
+            y = center[1];
+            return true;
         }
 
         /// <summary>Für den Selbsttest: Index des Eintrags mit diesem Namen, oder -1.</summary>

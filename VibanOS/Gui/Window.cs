@@ -4,8 +4,8 @@ using T = VibanOS.Design.Tokens;
 
 namespace VibanOS.Gui
 {
-    /// <summary>Sondertasten, unabhängig von COSMOS. Kernel.cs übersetzt die Tastatur hierher. Save ist Strg+S.</summary>
-    public enum Key { None, Enter, Backspace, Up, Down, Tab, PageUp, PageDown, Left, Right, Escape, Delete, F2, F8, Home, End, Save }
+    /// <summary>Sondertasten, unabhängig von COSMOS. Kernel.cs übersetzt die Tastatur hierher. Save ist Strg+S, Spotlight Strg+Leertaste.</summary>
+    public enum Key { None, Enter, Backspace, Up, Down, Tab, PageUp, PageDown, Left, Right, Escape, Delete, F2, F8, Home, End, Save, Spotlight }
 
     /// <summary>
     /// Basisklasse aller Fenster: Rahmen, Titelleiste, Schatten und die drei Fensterknöpfe.
@@ -47,6 +47,15 @@ namespace VibanOS.Gui
         /// Zweimal mit derselben Uhr muss dasselbe Bild ergeben.
         /// </summary>
         public virtual bool Tick(long ms) { return false; }
+
+        /// <summary>
+        /// Das Fenster hat die Tastatur verloren: ein anderes liegt vorn, es ist im Dock, das V-Menü ist offen oder die Sitzung
+        /// ist gesperrt. Ein Spiel macht hier Pause.
+        /// </summary>
+        public virtual void Deactivated() { }
+
+        /// <summary>Der Prozess, der für das Fenster in der Liste steht. Eine App mit eigenem Programm gibt hier ihren zurück.</summary>
+        public virtual Process CreateProcess(string name) { return new AppProcess(name); }
 
         /// <summary>Das Fenster ist zu (roter Knopf oder sein Prozess wurde beendet). Hier räumt es auf, was es gestartet hat.</summary>
         public virtual void Closed() { }

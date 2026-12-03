@@ -20,6 +20,7 @@ Mehr dazu: [Shell](shell.html)
 | `help` | Alle Befehle mit Aufruf und Beschreibung | <code>help &#124; grep Prozess</code> | |
 | `echo <text>` | Text ausgeben, über den Systemaufruf `write` | `echo Hallo $USER` | |
 | `clear` | Terminal leeren | `clear` | |
+| `notify <text>` | Mitteilung oben rechts zeigen, sie verschwindet nach fünf Sekunden (siehe [Oberfläche](oberflaeche.html)) | `notify Hallo` | |
 | `time` | Datum und Uhrzeit der VM (Weltzeit) | `time` | |
 | `reboot` | Platte aushängen und neu starten | `reboot` | Shutdown |
 | `shutdown` | Platte aushängen und ausschalten | `sudo shutdown` | Shutdown |
@@ -187,7 +188,13 @@ Mehr dazu: [Treiber, Systemaufrufe und Interrupts](treiber-und-interrupts.html)
 | -- | -- | -- | -- |
 | `drivers` | Treiber mit Status | `drivers` | |
 | `send <text>` | Zeile über COM1 senden, erscheint im Terminal von `cosmos run` | `send Hallo vom Gast` | |
+| <code>driver start&#124;stop &lt;name&gt;</code> | Treiber starten oder stoppen | `driver stop speaker` | DriverManage |
+| `inb <port>` | Ein Byte von einem I/O-Port lesen, dezimal oder mit `0x`. Systemaufruf, nur im Kernelmode | `inb 0x3FD` | DriverManage |
+| `outb <port> <wert>` | Ein Byte auf einen I/O-Port schreiben. Systemaufruf, nur im Kernelmode | `outb 0x3F8 65` | DriverManage |
+| `beep <frequenz> <ms>` | Ton über den PC-Speaker, 20 bis 20000 Hz, bis 10000 ms. Escape bricht ab | `beep 440 500` | |
 | `syscalls` | Systemaufrufe mit Nummer und Modus | `syscalls` | |
+| <code>strace [on&#124;off]</code> | Systemaufrufe mitprotokollieren, ohne Argument die letzten Einträge | `strace on` | |
+| `syscall <nr> [args]` | Einen Systemaufruf direkt auslösen (zum Testen) | `syscall 6` | |
 | `interrupts` | Interrupts mit Zähler | `interrupts` | |
 | `uptime` | Laufzeit, gezählt vom Timer-Interrupt | `uptime` | |
 | <code>signal &lt;pid&gt; TERM&#124;STOP&#124;CONT&#124;USR1</code> | Signal an einen Prozess, auch als Nummer (15, 19, 18, 10) | `signal 2 STOP` | (P) |
@@ -202,7 +209,7 @@ Mehr dazu: [Skripte](skripte.html)
 | <code>sh [-x&#124;-p] &lt;skript&gt;</code> | Skript Zeile für Zeile ausführen, `-x` zeigt jede Zeile, `-p` nur den Text. `demo.sh` ist eingebaut. | `sh demo.sh` | |
 | `sleep <sekunden>` | Warten, auch `0.5`, höchstens 600 | `sleep 2` | |
 | `set` | Variablen anzeigen. Setzen mit `name=wert`, lesen mit `$name`. | `set` | |
-| `vorfuehrung [schritt] [datei]` | Vorführung mit Autopilot, Leertaste: nächster Schritt, Escape: Ende. Ohne Datei `vorfuehrung.txt` im aktuellen Ordner oder der eingebaute Ablauf. Mehr unter [Vorführung](vorfuehrung.html#autopilot) | `vorfuehrung 9` | |
+| `vorfuehrung [schritt] [datei]` | Vorführung mit Autopilot, Leertaste: nächster Schritt, Escape: Ende. Ohne Datei `vorfuehrung.txt` im aktuellen Ordner oder der eingebaute Ablauf. Mehr unter [Vorführung](vorfuehrung.html#autopilot) | `vorfuehrung 14` | |
 
 ## Netzwerk
 

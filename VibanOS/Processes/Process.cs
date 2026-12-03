@@ -33,13 +33,25 @@ namespace VibanOS.Processes
         // Statistik, Grundlage für die Kennzahlen in VIB-15
         public DateTime StartTime;
         public int Steps;
-        public int WaitSteps;
+        public long WaitSteps;
         public int EstimatedSteps;
+
+        internal long ReadyOrder;
+        internal int ReadyWaitSteps;
+        internal long ArrivalTick;
+        internal long FirstRunTick = -1;
+        internal long EndTick = -1;
+
+        public long? ResponseSteps { get { return FirstRunTick < 0 ? null : FirstRunTick - ArrivalTick; } }
+        public long? TurnaroundSteps { get { return EndTick < 0 ? null : EndTick - ArrivalTick; } }
 
         /// <summary>Letzte Ausgabe des Prozesses, sichtbar in ps und in der Aktivitätsanzeige.</summary>
         public string Output = "";
 
         public readonly Mailbox Mailbox = new Mailbox();
+
+        /// <summary>Sein Ende meldet keine Mitteilung (VIB-34), etwa weil der Nutzer gerade selbst das Fenster schließt.</summary>
+        public bool Quiet;
 
         /// <summary>Stack und Register des Prozesses. null, bevor er zum ersten Mal läuft und nachdem er beendet ist.</summary>
         public Context Context;
@@ -79,10 +91,15 @@ namespace VibanOS.Processes
         {
             if (State == ProcessState.Terminated) return; // Ein beendeter Prozess lebt nicht wieder auf.
             if (signal == Signal.Stop) Stopped = true;
-            else if (signal == Signal.Cont) Stopped = false;
+            else if (signal == Signal.Cont && Stopped)
+            {
+                Stopped = false;
+                if (State == ProcessState.Ready) OS.Processes.QueueReady(this);
+            }
             else if (signal == Signal.Term)
             {
                 State = ProcessState.Terminated;
+                OS.Processes.RecordEnd(this);
                 OS.Processes.Release(Id);
             }
         }

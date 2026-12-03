@@ -21,6 +21,8 @@ namespace VibanOS.Core
         }
     }
 
+    public enum WallpaperStyle { Abendrot, Nordlicht, Tiefsee }
+
     /// <summary>
     /// Einstellungen, die die Oberfläche zur Laufzeit liest. Die Einstellungen-App setzt sie.
     /// Die Akzentfarbe steht direkt in Tokens.Color.Accent, die Auflösung kennt nur der Bildschirm selbst.
@@ -36,6 +38,8 @@ namespace VibanOS.Core
 
         /// <summary>true: deutsche Tastaturbelegung, false: US.</summary>
         public static bool GermanKeyboard = true;
+
+        public static WallpaperStyle Background = WallpaperStyle.Abendrot;
 
         /// <summary>Die Auflösung, die der Nutzer in den Einstellungen gewählt hat. 0: keine Wahl, der Bildschirm bleibt, wie er ist.</summary>
         public static int Width, Height;
@@ -180,6 +184,7 @@ namespace VibanOS.Core
             ShowSeconds = false;
             LargeCursor = false;
             GermanKeyboard = true;
+            Background = WallpaperStyle.Abendrot;
             T.Color.Accent = T.Color.AccentBlue;
             Width = Height = 0;
             int width = 0, height = 0;
@@ -204,6 +209,15 @@ namespace VibanOS.Core
                     else if (key == "grosserzeiger") LargeCursor = value == "1";
                     else if (key == "tastatur") GermanKeyboard = value != "us";
                     else if (key == "akzent") SetAccent(value);
+                    else if (key == "hintergrund")
+                    {
+                        switch (value)
+                        {
+                            case "Nordlicht": Background = WallpaperStyle.Nordlicht; break;
+                            case "Tiefsee": Background = WallpaperStyle.Tiefsee; break;
+                            default: Background = WallpaperStyle.Abendrot; break;
+                        }
+                    }
                     else if (key == "breite") int.TryParse(value, out width);
                     else if (key == "hoehe") int.TryParse(value, out height);
                 }
@@ -239,7 +253,8 @@ namespace VibanOS.Core
                 + "bildschirmschoner=" + SaverMinutes + "\n"
                 + "grosserzeiger=" + (LargeCursor ? "1" : "0") + "\n"
                 + "tastatur=" + (GermanKeyboard ? "de" : "us") + "\n"
-                + "akzent=" + Text.Hex(T.Color.Accent, 8) + "\n";
+                + "akzent=" + Text.Hex(T.Color.Accent, 8) + "\n"
+                + "hintergrund=" + Background + "\n";
             if (Width > 0) text += "breite=" + Width + "\n" + "hoehe=" + Height + "\n";
             try
             {
