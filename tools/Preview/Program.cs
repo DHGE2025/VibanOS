@@ -40,10 +40,22 @@ namespace VibanOS.Platform
         public static byte In(int port)
         {
             if (port == 0x511) return FwCfgFiles == null ? (byte)0xFF : fwCfgPos < fwCfgData.Length ? fwCfgData[fwCfgPos++] : (byte)0;
+            if (port == 0x61) return SpeakerControl;
             return 0x20; // COM1: Senderegister frei, nichts empfangen
         }
 
-        public static void Out(int port, byte value) { if (port == 0x3F8) SerialOut += (char)value; }
+        public static void Out(int port, byte value)
+        {
+            if (port == 0x3F8) SerialOut += (char)value;
+            else if (port == 0x61) SpeakerControl = value;
+            else if (port == 0x42) { SpeakerDivisor = (SpeakerDivisor >> 8) | (value << 8); }
+            else if (port == 0x43 && value == 0xB6) SpeakerDivisor = 0;
+        }
+
+        // PC-Speaker: Steuerport 0x61 (Bit 0 und 1 an: Ton) und der Teiler, wie er an PIT-Kanal 2 ging (erst unteres, dann oberes Byte).
+        public static byte SpeakerControl = 0x30;
+        public static int SpeakerDivisor;
+        public static bool SpeakerOn { get { return (SpeakerControl & 0x03) == 0x03; } }
 
         public static void Out16(int port, ushort value) { if (port == 0x510) FwCfgSelect(value); }
 
@@ -702,6 +714,36 @@ namespace VibanOS.Preview
             Platform.Hardware.SerialOut = ""; // die Initialisierung schreibt den Baudraten-Teiler auf denselben Port
             Type("send ping\n");
             Check(Platform.Hardware.SerialOut == "ping\n", "send schreibt die Nachricht auf COM1");
+            OS.Shell.Clear();
+            Type("drivers\n");
+            Check(Shown("com1") && Shown("speaker") && Shown("PC-Speaker über PIT-Kanal 2, still"), "drivers zeigt alle Treiber mit Status");
+            Type("driver stop com1\n");
+            Check(OS.Drivers.Find("com1").Status == DriverStatus.Stopped && Shown("com1 ist gestoppt."), "driver stop hält einen Treiber an");
+            Platform.Hardware.SerialOut = "";
+            Type("send x\n");
+            Check(Platform.Hardware.SerialOut == "" && Last().Style == LineStyle.Error, "Ein gestoppter Treiber sendet nichts");
+            Type("driver start com1\ndriver start nix\n");
+            Check(OS.Drivers.Find("com1").Status == DriverStatus.Running && Last().Style == LineStyle.Error, "driver start startet einen Treiber und kennt nur vorhandene");
+            Platform.Hardware.SerialOut = "";
+            Type("outb 0x3F8 65\ninb 0x61\n");
+            Check(Platform.Hardware.SerialOut == "A" && Shown("0x41 (65) auf Port 0x3f8 geschrieben.") && Last().Text == "Port 0x61: 0x30 (48)",
+                "outb und inb greifen direkt auf Ports zu");
+            Type("outb 0x10000 1\n");
+            Check(Last().Style == LineStyle.Error, "outb prüft den Port");
+            Syscall.ShellMode = ProcessMode.User;
+            Type("inb 0x61\n");
+            Check(Last().Style == LineStyle.Error && Last().Text.Contains("Kernelmode"), "inb geht nur im Kernelmode");
+            Syscall.ShellMode = ProcessMode.Kernel;
+            Type("beep 440 30\n");
+            Check(OS.Shell.Busy && Platform.Hardware.SpeakerOn && Platform.Hardware.SpeakerDivisor == 1193182 / 440, "beep schaltet den Ton mit dem passenden Teiler an");
+            Platform.Hardware.FireTimer(3);
+            OS.Tick();
+            Check(!OS.Shell.Busy && !Platform.Hardware.SpeakerOn, "Nach der Dauer ist der Ton aus");
+            Type("beep 440 5000\n");
+            Press(Key.Escape);
+            Check(!OS.Shell.Busy && !Platform.Hardware.SpeakerOn, "Escape bricht beep ab und schaltet den Ton aus");
+            Type("beep 5 100\n");
+            Check(Last().Style == LineStyle.Error && !Platform.Hardware.SpeakerOn, "beep prüft die Frequenz");
             Driver broken = new BrokenDriver();
             Check(!broken.Start() && broken.Status == DriverStatus.Stopped, "Ein Treiber ohne seine Hardware bleibt gestoppt");
             int interrupts = OS.Interrupts.Entries.Count;
