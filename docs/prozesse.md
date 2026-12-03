@@ -83,6 +83,7 @@ Dabei zeigen: Mehrmals `ps` hintereinander, die Schritte und Ausgaben wachsen be
 - Nur die Beispielprozesse lassen sich starten, es gibt keine Programme von der Platte.
 - Der Wechsel zu einem Prozess dauert bis zu 10 ms, weil COSMOS ihn erst beim nächsten Interrupt vollzieht. Höchstens 64 Prozesse zugleich, beendete bleiben in der Liste, bis `kill` sie wegräumt.
 - `context` zeigt die Register nur unter COSMOS, im Selbsttest (`tools/Preview`) nicht.
+- **Nur ein CPU-Kern.** Mehrere Kerne zu nutzen (VIB-36) haben wir nach einer Recherche abgebrochen: COSMOS 3.0.99 zählt die Kerne zwar, startet aber nur den ersten. Es weckt die anderen nicht auf, sein Kontextwechsel und seine Speicherbereinigung kennen nur einen Kern. Selbst gestartete Kerne könnten deshalb keinen C#-Code ausführen. Das geht erst, wenn COSMOS selbst mehrere Kerne kann.
 
 ## Weiterlesen
 

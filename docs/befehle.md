@@ -38,6 +38,7 @@ Mehr dazu: [Dateisystem und Dateirechte](dateisystem.html). Ohne Festplatte meld
 | `touch <name>` | Leere Datei anlegen | `touch leer.txt` | |
 | `cat <datei>` | Datei anzeigen | `cat notiz.txt` | |
 | `write <datei> <text>` | Text in eine Datei schreiben: legt sie an oder ersetzt ihren Inhalt | `write notiz.txt Hallo aus VibanOS` | |
+| `edit <datei>` | Datei im Texteditor öffnen, eine neue entsteht erst beim Sichern (siehe [Oberfläche](oberflaeche.html)) | `edit notiz.txt` | |
 | `rm [-r] <name>` | Datei oder leeren Ordner löschen, mit `-r` samt Inhalt (fragt nach) | `rm -r sicherung` | |
 | `cp [-r] <quelle> <ziel>` | Datei kopieren, mit `-r` einen Ordner. Überschreibt nichts. | `cp -r projekt sicherung` | |
 | `mv <name> <ziel>` | Verschieben oder umbenennen. Überschreibt nichts. | `mv kopie.txt zweite.txt` | |
@@ -83,6 +84,11 @@ Mehr dazu: [Prozesse und Scheduler](prozesse.html)
 | `block <pid>` | Prozess blockieren | `block 2` | (P) |
 | `unblock <pid>` | Blockierten Prozess wecken | `unblock 2` | (P) |
 | `context <pid>` | Thread, Stack und gesicherte Register | `context 2` | (P) |
+| <code>sched [fcfs&#124;sjf&#124;rr&#124;prio]</code> | Scheduling-Strategie anzeigen oder wechseln | `sched prio` | |
+| `quantum <ticks>` | Zeitscheibe für Round Robin setzen | `quantum 3` | |
+| `nice <pid> <priorität>` | Priorität setzen, höhere Zahl hat Vorrang | `nice 2 8` | (P) |
+| `schedstat` | Warte-, Durchlauf- und Antwortzeiten der Prozesse | `schedstat` | |
+| `schedtest` | Alle Strategien mit denselben drei Aufträgen vergleichen | `schedtest` | |
 
 ## Synchronisation und Deadlocks
 
@@ -188,6 +194,8 @@ Mehr dazu: [Treiber, Systemaufrufe und Interrupts](treiber-und-interrupts.html)
 | -- | -- | -- | -- |
 | `drivers` | Treiber mit Status | `drivers` | |
 | `send <text>` | Zeile über COM1 senden, erscheint im Terminal von `cosmos run` | `send Hallo vom Gast` | |
+| `receive` | Über COM1 empfangene Nachrichten anzeigen | `receive` | |
+| `chat` | Chat mit der Gegenstelle an COM1, `exit` beendet ihn | `chat` | |
 | <code>driver start&#124;stop &lt;name&gt;</code> | Treiber starten oder stoppen | `driver stop speaker` | DriverManage |
 | `inb <port>` | Ein Byte von einem I/O-Port lesen, dezimal oder mit `0x`. Systemaufruf, nur im Kernelmode | `inb 0x3FD` | DriverManage |
 | `outb <port> <wert>` | Ein Byte auf einen I/O-Port schreiben. Systemaufruf, nur im Kernelmode | `outb 0x3F8 65` | DriverManage |

@@ -76,6 +76,8 @@ In der Werkstatt unter **Dein Klon**:
 
 Ohne Werkstatt geht dasselbe im Terminal: `dotnet run --project tools/Preview` für den Selbsttest, im Ordner `VibanOS/` dann `cosmos build` und `cosmos run --disk disk.img`.
 
+Selbsttest und `cosmos build` laufen nach dem Push auch auf GitHub von selbst ([Automatische Prüfung](pruefen.html)). Das ersetzt das Ausprobieren in der VM nicht.
+
 ## 8. Pull Request öffnen
 
 ```sh

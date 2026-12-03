@@ -44,7 +44,7 @@ cd ..
 df
 ```
 
-Zeigen: `help` kennt 84 Befehle, eine Pipe filtert sie. Datei anlegen, kopieren, Rechte setzen, `ls -l` zeigt Besitzer und Rechte. Danach im Dock „Dateien“ öffnen und in `projekt` die Notiz ansehen.
+Zeigen: `help` kennt 99 Befehle, eine Pipe filtert sie. Datei anlegen, kopieren, Rechte setzen, `ls -l` zeigt Besitzer und Rechte. Danach im Dock „Dateien“ öffnen und in `projekt` die Notiz ansehen.
 
 Sagen: Jeder Befehl ist eine eigene Klasse. Die Festplatte ist FAT, das bringt COSMOS mit. FAT kennt keine Rechte, deshalb führt VibanOS sie in einer eigenen Datei und prüft jeden Zugriff, im Terminal wie in der App Dateien, an einer zentralen Stelle (`Vfs.CanAccess`). → [Shell](shell.html), [Dateisystem](dateisystem.html)
 

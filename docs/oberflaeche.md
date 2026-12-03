@@ -65,7 +65,7 @@ Mehr Bilder (Anmeldung, Nutzerwahl, Sperrbildschirm, Einstellungen, Dateien) ste
 - Alles wird von der CPU gezeichnet. Ein ganzes Bild kostet spürbar Zeit, deshalb das Neuzeichnen in Teilen. Laufen Prozesse, braucht jeder Durchlauf bis zu 10 ms länger, auch beim Ziehen eines Fensters.
 - Das deutsche Tastaturlayout von COSMOS 3.0.99 hat Lücken (`#` und `'` fehlen). Die Num-Taste bleibt am besten aus.
 - Kein Kopieren und Einfügen, keine Apps außer den eingebauten.
-- Schlange hat keinen Ton, dafür fehlt der PC-Speaker (VIB-9).
+- Schlange hat keinen Ton. Den PC-Speaker gibt es inzwischen (`beep`, VIB-9), das Spiel nutzt ihn noch nicht.
 - Die Uhr zeigt die Zeit der VM, also Weltzeit (UTC).
 
 ## Weiterlesen
