@@ -4,8 +4,8 @@ using T = VibanOS.Design.Tokens;
 
 namespace VibanOS.Gui
 {
-    /// <summary>Sondertasten, unabhängig von COSMOS. Kernel.cs übersetzt die Tastatur hierher. Save ist Strg+S.</summary>
-    public enum Key { None, Enter, Backspace, Up, Down, Tab, PageUp, PageDown, Left, Right, Escape, Delete, F2, F8, Home, End, Save }
+    /// <summary>Sondertasten, unabhängig von COSMOS. Kernel.cs übersetzt die Tastatur hierher. Save ist Strg+S, Spotlight Strg+Leertaste.</summary>
+    public enum Key { None, Enter, Backspace, Up, Down, Tab, PageUp, PageDown, Left, Right, Escape, Delete, F2, F8, Home, End, Save, Spotlight }
 
     /// <summary>
     /// Basisklasse aller Fenster: Rahmen, Titelleiste, Schatten und die drei Fensterknöpfe.

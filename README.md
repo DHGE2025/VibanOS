@@ -74,6 +74,7 @@ Danach öffnet sich der Schreibtisch mit Menüleiste, Dock und einem Terminal. `
 
 - Fenster zieht man an der Titelleiste, der rote Knopf schließt sie.
 - Das Dock öffnet Dateien, Terminal, Aktivitätsanzeige (Prozesse und Speicher), Systemeinstellungen und „Über VibanOS“.
+- Strg+Leertaste öffnet die Suche: Apps, eigene Dateien, Befehle und ein kleiner Rechner (`12*7`). Pfeiltasten wählen, die Eingabetaste öffnet, Escape schließt.
 - Dateien blättert durch die Festplatte: Ein Klick wählt aus, ein zweiter Klick auf dieselbe Zeile öffnet den Ordner oder zeigt den Text der Datei. Pfeiltasten und Bild auf/ab wählen in der Liste und blättern im Text, die Eingabetaste öffnet, die Rücktaste geht zurück. Lange Zeilen bricht die Textansicht um wie das Terminal. „Neuer Ordner“ legt einen Ordner an, ein Klick auf die freie Fläche liest den Ordner neu. Umbenennen, Kopieren und Löschen gehen im Terminal mit `mv`, `cp` und `rm`, ganze Ordner samt Inhalt mit `cp -r` und `rm -r` (Escape bricht ab), `df` zeigt den freien Platz. Namen mit Leerzeichen gehören dort in Anführungszeichen: `mv "Neuer Ordner" fotos`.
 - In den Systemeinstellungen stellt man Auflösung, Akzentfarbe, Sekunden in der Menüleiste, Tastaturbelegung (Deutsch oder US) und einen großen Mauszeiger ein. Alles gilt sofort. Mit Festplatte merkt sich VibanOS die Einstellungen je Nutzer in `home/<name>/settings.txt` und stellt sie bei der Anmeldung wieder her. Ohne Festplatte gelten sie bis zur Abmeldung.
 - Im Terminal blättern Bild auf und Bild ab, Pfeil auf und ab holen frühere Eingaben zurück.

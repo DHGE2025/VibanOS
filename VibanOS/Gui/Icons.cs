@@ -18,6 +18,15 @@ namespace VibanOS.Gui
         // Namen der Apps, wie die Vorführung (Autopilot) sie schreibt. Reihenfolge wie die Nummern oben.
         private static readonly string[] Names = { "dateien", "terminal", "editor", "aktivitaet", "einstellungen", "info", "philosophen" };
 
+        // Titel der Apps, wie die Suche (Spotlight) sie zeigt und findet. Dieselbe Reihenfolge, gleich dem Titel des Fensters.
+        private static readonly string[] Titles =
+        {
+            "Dateien", "Terminal", "Texteditor", "Aktivitätsanzeige", "Systemeinstellungen", "Über VibanOS", "Philosophen",
+        };
+
+        public static string Name(int icon) { return Names[icon]; }
+        public static string Title(int icon) { return Titles[icon]; }
+
         /// <summary>Nummer der App mit diesem Namen (klein, ä als ae geschrieben geht auch), -1: keine.</summary>
         public static int Named(string name)
         {

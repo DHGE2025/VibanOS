@@ -35,6 +35,8 @@ So sieht es zusammengesetzt aus:
 
 ![Vorführung mit Autopilot](vorfuehrung.png)
 
+![Suche (Spotlight)](spotlight.png)
+
 ## Regeln
 
 1. **Nur Tokens.** In `VibanOS/Gui/` stehen keine rohen Farbwerte. Abstände, Radien und Maße kommen aus `T.Space.…`, `T.Radius.…` und `T.Size.…` (`using T = VibanOS.Design.Tokens;`). Maße, die nur ein einzelner Baustein kennt (etwa die Kästchengröße der Speicherkarte), stehen dort als benannte Konstante.
@@ -70,7 +72,7 @@ Alle Farben sind `0xAARRGGBB`. Werte mit Deckkraft unter `FF` scheinen durch.
 | `Track` | `#48484C` | ausgeschalteter Schalter |
 | `MenuBar` | `#161618`, 55 % | Menüleiste, durchscheinend |
 | `Dock` | `#303034`, 45 % | Dock, Avatar und Feld auf dem Anmeldebildschirm |
-| `Scrim` | `#000000`, 40 % | Abdunklung des Hintergrunds beim Anmelden |
+| `Scrim` | `#000000`, 40 % | Abdunklung des Hintergrunds beim Anmelden und des Schreibtischs hinter der Suche |
 | `Border` | `#FFFFFF`, 14 % | 1-px-Rahmen um Fenster, Dock, Symbole, Felder |
 | `Separator` | `#FFFFFF`, 8 % | Trennlinien in Fenstern |
 
@@ -115,7 +117,7 @@ Zwei Schriftfamilien, fünf Rollen. Andere Größen gibt es nicht.
 
 | Rolle | Schrift | Einsatz |
 | -- | -- | -- |
-| `Fonts.Display` | Inter Display SemiBold 26 | große Zahlen, Namen, Uhr auf dem Anmeldebildschirm |
+| `Fonts.Display` | Inter Display SemiBold 26 | große Zahlen, Namen, Uhr auf dem Anmeldebildschirm, Eingabe im Suchfeld |
 | `Fonts.Strong` | Inter SemiBold 13 | Fenstertitel, Menüleiste, hervorgehobene Werte |
 | `Fonts.Body` | Inter Regular 13 | normaler Text |
 | `Fonts.Caption` | Inter Medium 11 | Spaltenköpfe und Kachel-Beschriftungen, in Großbuchstaben |
@@ -163,6 +165,8 @@ Eingabefelder sind Pillen: Der Radius ist die halbe Höhe.
 | `Size.Seat`, `Size.Plate` | 56, 30 | Platz eines Philosophen und sein Teller in der App Philosophen |
 | `Size.Fork` | 26 | Länge einer Gabel, breit ist sie `Space.XS` |
 | `Size.Caption` | 880 | Tafel der Vorführung: so breit höchstens, sonst Bildschirmbreite minus 2 × `Space.XXL` |
+| `Size.Spotlight` | 600 | Tafel der Suche: so breit höchstens, sonst Bildschirmbreite minus 2 × `Space.XXL` |
+| `Size.SearchField` | 56 | Höhe des Suchfelds |
 | `Size.WindowMinWidth`, `Size.WindowMinHeight` | 480, 280 | Kleinste Fenstergröße beim Ziehen. Dateien braucht neben der Seitenleiste mehr Platz und bleibt mindestens 560 breit, Einstellungen, Aktivität und Info werden nicht kleiner als beim Öffnen (die Aktivität nur niedriger, bis zwei Zeilen der Tabelle) |
 
 ## Schatten
@@ -221,6 +225,7 @@ Fenster bewegen sich kurz und ruhig, nie verspielt. Die Werte stehen in `T.Motio
 - **Texteditor** (`Gui/EditorWindow.cs`): oben eine Leiste wie in Dateien (`Size.Field` + 2 × `Space.S`), links der Dateiname in `Fonts.Strong`, dahinter „· bearbeitet“ in `TextSecondary`, solange etwas ungesichert ist. Rechts „Neu“ und „Sichern“ in `Raised` mit Rahmen, Radius `S`, so breit wie ihre Beschriftung plus 2 × `Space.M`, Abstand `Space.S`. Beim Sichern einer neuen Datei steht links „Sichern als“ in `TextSecondary` und ein Eingabefeld als Pille in `Sunken` mit Rahmen, die Einfügemarke in `Accent` steht still. Darunter der Text in `Fonts.Mono` auf `Sunken` wie im Terminal, Rand `L` seitlich und `M` oben, lange Zeilen brechen um, die Einfügemarke ist ein Strich von `Size.Caret` in `Accent`. Unten die Statuszeile wie in Dateien: Zeile, Spalte und Zahl der Zeilen in `TextSecondary`, „Gesichert“ in `Success`, Fehler in `Danger`. Vor dem Verwerfen ungesicherter Änderungen kommt eine Tafel wie die Warnung in Dateien: Text mit `Scrim` abgedunkelt, oben „UNGESICHERTE ÄNDERUNGEN“ in `Fonts.Caption` und `Warning`, links „Nicht sichern“, rechts „Abbrechen“ in `Raised` und „Sichern“ in `Accent`. Im Dock ein Blatt mit Textzeilen und einer Einfügemarke in `Accent`.
 - **Philosophen** (`Gui/PhilosophersWindow.cs`): links eine Bühne in `Sunken` mit Rahmen und Radius `M`, rechts eine Seitenleiste von 248 Breite, dazwischen und außen `Space.L`. Auf der Bühne oben links eine Statusanzeige als Pille, `Size.Row` hoch: Fläche in der Statusfarbe mit `TintAlpha`, Punkt in der Statusfarbe, Text in `TextPrimary` („Läuft“ in `Success`, „Banker greift ein“ in `Warning`, „Deadlock“ in `Danger`). Oben rechts die Legende in `Fonts.Caption`. In der Mitte ein runder Tisch mit dem Schatten des Docks, Verlauf von `Raised` nach `Grouped` und Rahmen, so groß, wie es die Bühne erlaubt. Darauf fünf Teller in `TitleBar` mit Rahmen, auf dem Teller dessen, der isst, ein Punkt in `Success`. Gabeln sind Pillen von `Size.Fork` × `Space.XS`, die zur Tischmitte zeigen (eine Reihe kleiner Kreise, damit sie auch schräg liegen können): frei in `TextTertiary` zwischen zwei Tellern, gehalten in `TextPrimary` neben dem Teller, im Deadlock in `Danger`. Eine Gabel wandert in `Motion.Fork`. In der Tischmitte die Mahlzeiten in `Fonts.Display` mit „MAHLZEITEN“ darunter, im Deadlock die Zahl der Prozesse im Zyklus in `Danger`. Rundherum die Plätze, `Size.Seat` mit einem Ring von `Space.XS` in der Farbe des Zustands (`Track` denkt, `Warning` wartet, `Success` isst, `Danger` im Deadlock, `ControlInactive` beendet), innen ein Verlauf von `Raised` nach `TitleBar` mit den ersten zwei Buchstaben des Namens in `Fonts.Display`. Wer isst, leuchtet: ein Kreis, je Seite `Space.S` größer, in `Success` mit `TintAlpha`. Im Deadlock verbindet ein gepunkteter Kreis in `Danger` die Plätze, Punkte `Space.XS` im Abstand `Space.S`. Unter dem Tisch zwei zentrierte Zeilen Erklärung in `TextSecondary`, im Deadlock in `TextPrimary`. Die Seitenleiste ist eine Tabelle: Kopfzeile in `Fonts.Caption`, je Philosoph eine Zeile von 44 mit kleinem Platz (28, Ring in der Zustandsfarbe), Name in `Fonts.Strong`, Zustand in `TextSecondary` (im Deadlock in `Danger`: auf wen er wartet), rechts die Mahlzeiten. Unten eine Gruppe wie in den Systemeinstellungen mit „Banker-Algorithmus“, einem Hinweis in `TextSecondary` und dem Schalter, darunter „Deadlock erzwingen“ in `Raised` und „Auflösen“, das nur im Deadlock in `Accent` steht, sonst ausgegraut, beide so breit wie die Leiste. Im Dock ein runder Tisch mit fünf Plätzen auf einem Verlauf von `WallBlob3` nach `WallBlob2`.
 - **Vorführung** (`Gui/Autopilot.cs`): eine Tafel unten über dem Dock, Abstand `Space.M`, höchstens `Size.Caption` breit, in `TitleBar` mit Rahmen in `Border`, Radius `M` und dem Schatten des Docks, Innenrand `Space.L`. Oben links der Fortschritt „3 / 15“ in `Fonts.Caption` und `TextSecondary`, daneben die Überschrift in `Fonts.Strong`, rechts „LEERTASTE: WEITER“ (im letzten Schritt „LEERTASTE: ENDE“) in `Fonts.Caption`, sobald der Schritt fertig ist. Darunter die Erklärung in zwei Zeilen `Fonts.Body`, die mit jedem Schritt in `Motion.Fade` einblendet, ganz unten ein Balken in `Separator` mit dem Fortschritt in `Accent`. Fenster enden während der Vorführung über der Tafel. Ein Klick des Autopiloten zeigt einen Kreis in `Accent` (`Motion.Ripple`, `RippleAlpha`).
+- **Suche** (`Gui/Spotlight.cs`): Der ganze Schreibtisch wird mit `Scrim` abgedunkelt. Darüber eine Tafel in `TitleBar` mit Rahmen in `Border`, Radius `M` und dem Schatten des aktiven Fensters, höchstens `Size.Spotlight` breit. Sie steht so, dass sie mit acht Treffern in der Mitte liegt, die Oberkante bleibt beim Tippen stehen. Oben das Suchfeld, `Size.SearchField` hoch: links eine Lupe in `Size.Swatch`, daneben die Eingabe in `Fonts.Display`, Platzhalter in `TextSecondary`, Einfügemarke wie im Eingabefeld. Darunter, getrennt durch `Separator`, die Treffer in Zeilen von `Size.Field`: Symbol in `Size.Swatch` (Befehle `>`, Rechner `=` in `Fonts.Mono`), Titel in `Fonts.Strong`, Ordner oder Beschreibung in `TextSecondary`, rechts die Art in `Fonts.Caption`. Die gewählte Zeile in `Accent` mit Radius `S` und Text in `TextOnAccent`. „Keine Treffer“ in `TextTertiary`, eine Meldung in `Danger`.
 - **Sperrbildschirm**: Der aktuelle Hintergrund wird mit `Scrim` abgedunkelt. Datum und Uhrzeit stehen in `Fonts.Display`. Nutzerbild, Passwortfeld und Fehlermeldungen folgen der Anmeldung.
 - **Bildschirmschoner**: Nach der gewählten Zeit deckt `Shadow` den Bildschirm schwarz ab. Eine Eingabe zeigt wieder das Passwortfeld. Die Wartezeit ist eine breite Auswahl im Bereich Erscheinungsbild.
 - **V-Menü**: Klick auf das Logo öffnet unter der Menüleiste eine Tafel in `TitleBar` mit Radius `M` und Rahmen in `Border`. In der Zeile stehen die Aktion in `Fonts.Body` und das Kürzel in `Fonts.Caption`.
@@ -241,4 +246,4 @@ Die Bilder der Sitzungssperre schreibt Preview als `sperrbildschirm.png`, `sperr
 dotnet run --project tools/Preview
 ```
 
-Das schreibt die Bilder nach `preview/`. Nach einer Änderung am Design `designsheet.png`, `4-schreibtisch.png` (als `schreibtisch.png`), `1-anmeldung.png` (als `anmeldung.png`), `5-minimieren.png` (als `minimieren.png`), `6-einstellungen.png` (als `einstellungen.png`), `einstellungen-hintergrund.png`, `9-dateien.png` (als `dateien.png`), `9-editor.png` (als `editor.png`), `9-editor-frage.png` (als `editor-frage.png`), `philosophen.png`, `philosophen-deadlock.png` und `vorfuehrung.png` von dort nach `docs/design/` kopieren.
+Das schreibt die Bilder nach `preview/`. Nach einer Änderung am Design `designsheet.png`, `4-schreibtisch.png` (als `schreibtisch.png`), `1-anmeldung.png` (als `anmeldung.png`), `5-minimieren.png` (als `minimieren.png`), `6-einstellungen.png` (als `einstellungen.png`), `einstellungen-hintergrund.png`, `9-dateien.png` (als `dateien.png`), `9-editor.png` (als `editor.png`), `9-editor-frage.png` (als `editor-frage.png`), `philosophen.png`, `philosophen-deadlock.png`, `vorfuehrung.png` und `spotlight.png` von dort nach `docs/design/` kopieren.

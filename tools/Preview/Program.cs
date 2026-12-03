@@ -2067,6 +2067,7 @@ namespace VibanOS.Preview
             SessionLockChecks(output);
             PhilosopherChecks(output);
             PresentationChecks(output);
+            SpotlightChecks(output);
             Directory.SetCurrentDirectory(output);
             // Aufräumen kippt den bestandenen Test nicht: Unter Windows lässt sich ein Ordner nicht löschen, solange ein
             // anderes Programm (Virenscanner) darin noch eine Datei offen hält.
@@ -4286,6 +4287,149 @@ namespace VibanOS.Preview
             Settle();
             Click(ControlX(desktop.Active, Window.CloseButton), desktop.Active.Y + T.Size.TitleBar / 2);
             Settle();
+        }
+
+        // Die Suche (VIB-33): Rechner, Treffer, Tasten, Maus, Rechte.
+        private static void SpotlightChecks(string output)
+        {
+            string[] sums =
+            {
+                "12*7", "84", "2+3*4", "14", "(2 + 3) * 4", "20", "-3*-2", "6", "0,1+0.2", "0,3", "10/4", "2,5", "1/3", "0,33333333", "2/3", "0,66666667",
+                "1/3*3", "1", "5-8", "-3", "0-1/1000000000", "0", "1999999999/2000000000", "1", "8-3-2", "3",
+                "12", null, "-5", null, "12*", null, "1/0", null, "(1+2", null, "1+2)", null, "a+b", null, "1..2+1", null, ",+1", null, "", null,
+                "999999999999999*999999999999999", null, "1234567890123456+1", null,
+            };
+            for (int i = 0; i < sums.Length; i += 2)
+                Check(Calculator.Evaluate(sums[i]) == sums[i + 1], "Rechner: " + sums[i] + " ergibt " + (sums[i + 1] ?? "nichts") + ", nicht " + Calculator.Evaluate(sums[i]));
+
+            Spotlight search = desktop.Spotlight;
+            string home = OS.Users.Current.HomeDirectory;
+            Directory.CreateDirectory(Vfs.Combine(home, "reise"));
+            string list = Vfs.Combine(Vfs.Combine(home, "reise"), "packliste.txt");
+            File.WriteAllText(list, "Zahnbürste");
+            OS.Shell.Clear();
+            for (int i = 0; i < Icons.Count; i++)
+            {
+                desktop.Open(i);
+                Settle();
+                Check(desktop.Active.Title == Icons.Title(i), "Die Suche nennt die App wie ihr Fenster: " + Icons.Title(i));
+                Click(ControlX(desktop.Active, Window.CloseButton), desktop.Active.Y + T.Size.TitleBar / 2);
+                Settle();
+            }
+
+            Press(Key.Spotlight);
+            Check(search.IsOpen && search.Indexing, "Strg+Leertaste öffnet die Suche");
+            Type("term\n");
+            Settle();
+            Check(!search.IsOpen && desktop.Active is TerminalWindow, "term und Eingabe öffnet das Terminal, auch bevor der Index fertig ist");
+            Press(Key.Spotlight);
+            Press(Key.Spotlight);
+            Check(!search.IsOpen, "Dasselbe Kürzel schließt sie wieder");
+
+            Press(Key.Spotlight);
+            for (int i = 0; search.Indexing && i < 100; i++) Draw();
+            Type("ckliste");
+            Draw();
+            Check(search.Hits.Count == 1 && search.Hits[0].Value == list, "Eine Datei aus einem Unterordner ist da, auch mitten im Namen");
+            Type("\n");
+            Settle();
+            Settle();
+            Check(desktop.Active is EditorWindow && ((EditorWindow)desktop.Active).Content == "Zahnbürste", "Eingabe öffnet die Datei im Texteditor");
+            Press(Key.Spotlight);
+            for (int i = 0; search.Indexing && i < 100; i++) Draw();
+            File.Delete(list);
+            Type("packl\n");
+            Check(search.IsOpen && search.Message == "Datei nicht gefunden: packliste.txt", "Der Index entsteht nur beim Öffnen, eine inzwischen gelöschte Datei meldet die Suche");
+            Draw();
+            Press(Key.Escape);
+            Draw();
+            Check(!search.IsOpen, "Escape schließt die Suche");
+            Click(ControlX(desktop.Active, Window.CloseButton), desktop.Active.Y + T.Size.TitleBar / 2);
+            Settle();
+            Directory.Delete(Vfs.Combine(home, "reise"));
+
+            Press(Key.Spotlight);
+            Type("12*7");
+            Check(search.Hits.Count == 1 && search.Hits[0].Kind == HitKind.Result && search.Hits[0].Title == "84", "12*7 zeigt sofort 84");
+            Type("\n+1");
+            Check(search.Query == "84+1" && search.Hits[0].Title == "85", "Eingabe übernimmt das Ergebnis zum Weiterrechnen");
+            for (int i = 0; i < 4; i++) Press(Key.Backspace);
+            Platform.Hardware.ShutdownCalled = false;
+            Type("shu\n");
+            Check(search.IsOpen && search.Query == "shutdown" && !Platform.Hardware.ShutdownCalled, "Ein angefangener Befehl wird ergänzt, nicht ausgeführt");
+            Press(Key.Escape);
+            Press(Key.Spotlight);
+            Type("echo aus der Suche\n");
+            Check(!search.IsOpen && desktop.Active is TerminalWindow && Last().Text == "aus der Suche", "Ein ganzer Befehl läuft im Terminal");
+            Type("passwd\n");
+            Press(Key.Spotlight);
+            Type("whoami\n");
+            Check(search.IsOpen && search.Message != "" && OS.Shell.Asking, "Wartet das Terminal auf eine Antwort, geht kein Befehl als Antwort hinein");
+            Draw();
+            Press(Key.Escape);
+            Type("\n\n");
+            Check(!OS.Shell.Asking, "Die Rückfrage ist vorbei");
+
+            Press(Key.Spotlight);
+            for (int i = 0; search.Indexing && i < 100; i++) Draw();
+            Type("te");
+            Check(search.Hits.Count > 2 && search.Hits[0].Title == "Terminal" && search.Hits[1].Title == "Texteditor", "Apps stehen vorn");
+            desktop.OnMouse(200, 640, false);
+            Shot(output, "spotlight");
+            Press(Key.Up);
+            Press(Key.Down);
+            bool second = search.Selected == 1;
+            for (int i = 0; i < 20; i++) Press(Key.Down);
+            Check(second && search.Selected == search.Hits.Count - 1, "Die Pfeiltasten wählen und bleiben an beiden Enden stehen");
+            int[] row = search.CenterOf(1);
+            Click(row[0], row[1]);
+            Settle();
+            Check(!search.IsOpen && desktop.Active is EditorWindow, "Ein Klick öffnet einen Treffer");
+            Click(ControlX(desktop.Active, Window.CloseButton), desktop.Active.Y + T.Size.TitleBar / 2);
+            Settle();
+            Press(Key.Spotlight);
+            int opened = OS.Processes.All.Count;
+            Click(DockIconX(Icons.Files), T.Size.ScreenHeight - T.Size.DockIcon);
+            Check(!search.IsOpen && OS.Processes.All.Count == opened, "Ein Klick daneben schließt die Suche und trifft nichts darunter");
+            Press(Key.Spotlight);
+            Type("gibtesnicht");
+            Draw();
+            Check(search.Hits.Count == 0, "Ohne Treffer bleibt die Liste leer");
+            Press(Key.F8);
+            Check(desktop.SessionLocked && !search.IsOpen, "Sperren schließt die Suche");
+            Press(Key.Spotlight);
+            Check(!search.IsOpen, "Auf dem Sperrbildschirm öffnet sie sich nicht");
+            Type("geheim\n");
+            Check(!desktop.SessionLocked, "Entsperrt");
+
+            // Was der Nutzer nicht lesen darf, findet er auch nicht: hier Dateien von root im Home-Ordner von nora.
+            OS.Users.Add("nora", "norapw", UserManager.UserGroup);
+            string nora = OS.Users.Find("nora").HomeDirectory;
+            OS.Shell.Execute("write " + nora + "/fund-offen.txt x");
+            OS.Shell.Execute("write " + nora + "/fund-zu.txt x");
+            OS.Shell.Execute("chmod 600 " + nora + "/fund-zu.txt");
+            OS.Shell.Execute("mkdir " + nora + "/privat");
+            OS.Shell.Execute("write " + nora + "/privat/fund-tief.txt x");
+            OS.Shell.Execute("chmod 700 " + nora + "/privat");
+            Press(Key.Spotlight);
+            Draw();
+            As("nora", "norapw");
+            Draw();
+            Check(!search.IsOpen, "Wechselt der Nutzer, geht die Suche zu");
+            Press(Key.Spotlight);
+            for (int i = 0; search.Indexing && i < 100; i++) Draw();
+            Type("fund");
+            Check(search.Hits.Count == 1 && search.Hits[0].Title == "fund-offen.txt", "Dateien ohne Leserecht und in geschlossenen Ordnern fehlen in der Suche");
+            Press(Key.Escape);
+            As(UserManager.Root, "geheim");
+            Press(Key.Spotlight);
+            Type("logout");
+            row = search.CenterOf(0);
+            Click(row[0], row[1]);
+            Draw();
+            Check(OS.Users.Current == null && Platform.Hardware.GermanKeyboard && !search.IsOpen, "Abmelden über die Suche, auch per Klick");
+            Press(Key.Spotlight);
+            Check(!search.IsOpen, "Auf dem Anmeldebildschirm öffnet sie sich nicht");
         }
 
         private static int Heading(Surface s, string text, int x, int y)

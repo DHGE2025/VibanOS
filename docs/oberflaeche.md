@@ -5,7 +5,7 @@ title: Oberfläche
 
 # Oberfläche
 
-Aufgaben: VIB-16 (Anmeldung), VIB-27 (Sperrbildschirm), VIB-37 (Bildschirm und Neuzeichnen) und die Apps · Code: [`VibanOS/Gui/`](https://github.com/DHGE2025/VibanOS/tree/development/VibanOS/Gui), [`VibanOS/Graphics/`](https://github.com/DHGE2025/VibanOS/tree/development/VibanOS/Graphics), [`Design/Tokens.cs`](https://github.com/DHGE2025/VibanOS/blob/development/VibanOS/Design/Tokens.cs)
+Aufgaben: VIB-16 (Anmeldung), VIB-27 (Sperrbildschirm), VIB-33 (Suche), VIB-37 (Bildschirm und Neuzeichnen) und die Apps · Code: [`VibanOS/Gui/`](https://github.com/DHGE2025/VibanOS/tree/development/VibanOS/Gui), [`VibanOS/Graphics/`](https://github.com/DHGE2025/VibanOS/tree/development/VibanOS/Graphics), [`Design/Tokens.cs`](https://github.com/DHGE2025/VibanOS/blob/development/VibanOS/Design/Tokens.cs)
 
 ![Der Schreibtisch von VibanOS](design/schreibtisch.png)
 
@@ -29,6 +29,7 @@ Jedes Fenster leitet von `Window` ab und zeichnet nur seinen Inhalt. Es steht zu
 | `ActivityWindow` | [`Gui/ActivityWindow.cs`](https://github.com/DHGE2025/VibanOS/blob/development/VibanOS/Gui/ActivityWindow.cs) | Aktivitätsanzeige: Prozesse, Scheduler, Speicherrahmen |
 | `SettingsWindow`, `Settings` | [`Gui/SettingsWindow.cs`](https://github.com/DHGE2025/VibanOS/blob/development/VibanOS/Gui/SettingsWindow.cs), [`Core/Settings.cs`](https://github.com/DHGE2025/VibanOS/blob/development/VibanOS/Core/Settings.cs) | Auflösung, Akzentfarbe, Bildschirmschoner, Tastatur, großer Mauszeiger, je Nutzer in `home/<name>/settings.txt` |
 | `AboutWindow` | [`Gui/AboutWindow.cs`](https://github.com/DHGE2025/VibanOS/blob/development/VibanOS/Gui/AboutWindow.cs) | „Über VibanOS“ |
+| `Spotlight`, `Calculator` | [`Gui/Spotlight.cs`](https://github.com/DHGE2025/VibanOS/blob/development/VibanOS/Gui/Spotlight.cs), [`Core/Calculator.cs`](https://github.com/DHGE2025/VibanOS/blob/development/VibanOS/Core/Calculator.cs) | Suche über allem: Apps, Dateien im Home-Ordner, Befehle, kleiner Rechner |
 | `Transition` | [`Gui/Transition.cs`](https://github.com/DHGE2025/VibanOS/blob/development/VibanOS/Gui/Transition.cs) | Animationen beim Öffnen, Schließen und Minimieren |
 | `Surface`, `Font` | [`Graphics/`](https://github.com/DHGE2025/VibanOS/tree/development/VibanOS/Graphics) | Zeichenfläche, Schrift, Vermessen der geänderten Kacheln |
 
@@ -39,6 +40,7 @@ Für die Oberfläche gibt es keine Shell-Befehle, man bedient sie mit Maus und T
 - Fenster an der Titelleiste ziehen, an einen Bildschirmrand gezogen docken sie an (Hälfte oder Viertel). Rot schließt, Gelb minimiert ins Dock, Grün vergrößert. Fenster, die mitwachsen, lassen sich an Rändern und Ecken ziehen.
 - Das Dock öffnet Dateien, Terminal, Texteditor, Aktivitätsanzeige, Systemeinstellungen, „Über VibanOS“ und die Philosophen (siehe [Synchronisation](synchronisation.html)).
 - `vorfuehrung` im Terminal lässt einen Autopiloten die Oberfläche bedienen, Schritt für Schritt mit der Leertaste (siehe [Vorführung](vorfuehrung.html#autopilot)).
+- Strg+Leertaste öffnet die Suche, dasselbe Kürzel, Escape oder ein Klick daneben schließt sie. Sie findet Apps, Dateien im eigenen Home-Ordner samt Unterordnern und Befehle. Pfeil auf und ab wählen, Eingabe oder ein Klick öffnet. Ein ganz getippter Befehl (auch mit Argumenten, `echo hallo`) läuft im Terminal, ein angefangener wird erst ergänzt. `12*7` zeigt sofort `84` (`+ - * /`, Klammern, Kommazahlen), Eingabe übernimmt das Ergebnis ins Feld.
 - F8 oder das V-Menü links in der Menüleiste sperren die Sitzung.
 - In Dateien: ein Klick wählt, ein zweiter öffnet, F2 benennt um, Entf löscht.
 
@@ -49,7 +51,8 @@ Für die Oberfläche gibt es keine Shell-Befehle, man bedient sie mit Maus und T
 3. Ein Fenster an den linken Rand ziehen, ein zweites an den rechten, dann eines minimieren und aus dem Dock zurückholen.
 4. Systemeinstellungen: Akzentfarbe ändern (gilt sofort), Tastatur auf US und zurück.
 5. Dateien öffnen, in den eigenen Ordner gehen und eine Datei ansehen.
-6. F8 drücken, mit dem Passwort entsperren.
+6. Strg+Leertaste drücken, `term` und Eingabe öffnet das Terminal. Noch einmal, `12*7` tippen. Dann den Anfang eines Dateinamens: Eingabe öffnet die Datei im Texteditor.
+7. F8 drücken, mit dem Passwort entsperren.
 
 Mehr Bilder (Anmeldung, Nutzerwahl, Sperrbildschirm, Einstellungen, Dateien) stehen im [Designsheet](design/designsheet.html).
 
@@ -59,6 +62,7 @@ Mehr Bilder (Anmeldung, Nutzerwahl, Sperrbildschirm, Einstellungen, Dateien) ste
 - Alles wird von der CPU gezeichnet. Ein ganzes Bild kostet spürbar Zeit, deshalb das Neuzeichnen in Teilen. Laufen Prozesse, braucht jeder Durchlauf bis zu 10 ms länger, auch beim Ziehen eines Fensters.
 - Das deutsche Tastaturlayout von COSMOS 3.0.99 hat Lücken (`#` und `'` fehlen). Die Num-Taste bleibt am besten aus.
 - Kein Kopieren und Einfügen, keine Apps außer den fünf eingebauten.
+- Die Suche findet Dateinamen, keine Inhalte und keine Ordner, und höchstens 2000 Einträge. Was nach dem Öffnen der Suche entsteht, fehlt bis zum nächsten Öffnen. Hinter ihr wird abgedunkelt, nicht unscharf gezeichnet (zu langsam ohne Grafikbeschleunigung).
 - Die Uhr zeigt die Zeit der VM, also Weltzeit (UTC).
 
 ## Weiterlesen
