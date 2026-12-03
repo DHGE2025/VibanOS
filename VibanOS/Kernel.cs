@@ -1,10 +1,10 @@
-using System;
-using System.Diagnostics;
-using System.Threading;
 using Cosmos.Kernel.System.Diagnostics;
 using Cosmos.Kernel.System.Graphics;
 using Cosmos.Kernel.System.Input;
 using Cosmos.Kernel.System.Input.Layouts;
+using System;
+using System.Diagnostics;
+using System.Threading;
 using VibanOS.Core;
 using VibanOS.Design;
 using VibanOS.FileSystem;
@@ -12,6 +12,7 @@ using VibanOS.Graphics;
 using VibanOS.Gui;
 using VibanOS.Interrupts;
 using VibanOS.Platform;
+using VibanOS.Syscalls;
 using Sys = Cosmos.Kernel.System;
 
 namespace VibanOS
@@ -48,6 +49,9 @@ namespace VibanOS
 
             Fonts.Load();
             OS.Boot();
+
+            // Systemaufrufe (VIB-11). Siehe Syscalls/Syscall.cs.
+            SyscallTable.RegisterDefaults();
 
             // Auf dem Startbild von Limine legt der Bootloader die Auflösung fest (Bootloader/limine.conf). Eine umschaltbare
             // Grafik (VMware SVGA) startet mit 1024x768. Sie bekommt die Auflösung, die zum Bildschirm des Rechners passt,

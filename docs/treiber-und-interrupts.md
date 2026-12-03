@@ -13,7 +13,9 @@ Ein **Treiber** kapselt ein Gerät: Er kennt dessen Register und I/O-Ports und b
 
 ## So ist es in VibanOS umgesetzt
 
-**Treiber:** Jeder Treiber leitet von `Driver` ab und wird in `OS.Boot()` beim `DriverManager` angemeldet. Ports liest und schreibt nur `Hardware.In` und `Hardware.Out`. Der Treiber `com1` richtet die serielle Schnittstelle über ihre Ports ein (115200 Baud 8N1, dieselben Werte, die COSMOS für sein Protokoll benutzt) und sendet Zeilen Byte für Byte. Was `send` schickt, erscheint im Terminal des Rechners, auf dem `cosmos run` läuft. Den Treiber `net0` beschreibt die Seite [Netzwerk](netzwerk.html).
+**Treiber:** Jeder Treiber leitet von `Driver` ab und wird in `OS.Boot()` beim `DriverManager` angemeldet. Ports liest und schreibt nur `Hardware.In` und `Hardware.Out`. Der Treiber `com1` richtet die serielle Schnittstelle über ihre Ports ein (115200 Baud 8N1, dieselben Werte, die COSMOS für sein Protokoll benutzt) und sendet und empfängt Nachrichten Byte für Byte. Was `send` schickt, erscheint im Terminal des Rechners, auf dem `cosmos run` läuft. Den Treiber `net0` beschreibt die Seite [Netzwerk](netzwerk.html).
+
+**Nachrichten über COM1 (VIB-10):** Eine Nachricht ist eine Zeile in UTF-8 mit Prüfsumme am Ende, `send ping` schickt `ping*10`. Die Prüfsumme ist das XOR aller Bytes vor dem Stern als zwei Hex-Stellen. `OS.Tick` ruft in jedem Durchlauf `SerialDriver.Poll` auf. Das holt höchstens 256 Bytes ab, ohne zu warten, und sammelt sie in einem Ringpuffer von 1024 Bytes, bis ein Zeilenende kommt. Eine falsche Prüfsumme oder eine zu lange Nachricht verwirft der Treiber und zählt sie. Ohne Prüfsumme gilt eine Zeile auch, damit telnet und PuTTY funktionieren. Höchstens 32 ungelesene Nachrichten bleiben für `receive` liegen, dann fällt die älteste weg. `chat` ist eine Rückfrage (`shell.Ask`), die sich bis `exit` wiederholt. Was ankommt, zeigt er sofort, auch beim Tippen.
 
 **Systemaufrufe:** `Syscall.Invoke(nummer, argumente)` sucht den Eintrag in der `SyscallTable`, prüft den Modus des Aufrufers und ruft den Handler auf. Aufrufe mit `KernelOnly` lehnt es für Prozesse im Usermode mit einem Fehlercode ab und protokolliert das. Die Shell läuft im Kernelmode, Prozesse im Usermode. `echo`, `time`, `shutdown` und `reboot` gehen schon über Systemaufrufe.
 
@@ -22,7 +24,7 @@ Ein **Treiber** kapselt ein Gerät: Er kennt dessen Register und I/O-Ports und b
 | Klasse | Datei | Aufgabe |
 | -- | -- | -- |
 | `Driver`, `DriverManager` | [`Drivers/Driver.cs`](https://github.com/DHGE2025/VibanOS/blob/development/VibanOS/Drivers/Driver.cs) | Basisklasse mit Status, zentrale Verwaltung |
-| `SerialDriver` | [`Drivers/SerialDriver.cs`](https://github.com/DHGE2025/VibanOS/blob/development/VibanOS/Drivers/SerialDriver.cs) | COM1 über die Ports 0x3F8 bis 0x3FD: einrichten, Byte senden und lesen, Zeile senden |
+| `SerialDriver` | [`Drivers/SerialDriver.cs`](https://github.com/DHGE2025/VibanOS/blob/development/VibanOS/Drivers/SerialDriver.cs) | COM1 über die Ports 0x3F8 bis 0x3FD: einrichten, Byte senden und lesen, Nachrichten mit Prüfsumme, Empfangspuffer |
 | `Hardware.In`, `Out` | [`Platform/Hardware.cs`](https://github.com/DHGE2025/VibanOS/blob/development/VibanOS/Platform/Hardware.cs) | Portzugriff, die einzige Stelle mit COSMOS |
 | `SyscallNumber`, `SyscallTable`, `Syscall`, `SyscallResult` | [`Syscalls/Syscall.cs`](https://github.com/DHGE2025/VibanOS/blob/development/VibanOS/Syscalls/Syscall.cs) | Nummern, Tabelle mit Modus je Aufruf, Aufruf mit Prüfung und Protokoll |
 | `ProcessMode` | [`Processes/Process.cs`](https://github.com/DHGE2025/VibanOS/blob/development/VibanOS/Processes/Process.cs) | Simulierter Modus Kernel oder User je Prozess |
@@ -34,7 +36,9 @@ Ein **Treiber** kapselt ein Gerät: Er kennt dessen Register und I/O-Ports und b
 | Befehl | Was er tut |
 | -- | -- |
 | `drivers` | Alle Treiber mit Status |
-| `send <text>` | Zeile über COM1 senden |
+| `send <text>` | Nachricht über COM1 senden |
+| `receive` | Empfangene Nachrichten anzeigen |
+| `chat` | Chat mit der Gegenstelle, bis `exit` |
 | `syscalls` | Tabelle aller Systemaufrufe mit Modus |
 | `interrupts` | Interrupts mit Zähler und Quelle |
 | `uptime` | Laufzeit, gezählt vom Timer-Interrupt |
@@ -80,10 +84,43 @@ SIGTERM an Prozess 2 (counter), er ist jetzt beendet.
 
 Dabei zeigen: Nach `send` steht die Zeile im Terminal des Rechners neben QEMU (zwischen den Meldungen von COSMOS). `interrupts` zweimal hintereinander, der Zähler des Timers wächst um rund 100 je Sekunde, der der Tastatur mit jeder Taste. Nach `signal 2 USR1` zeigt `ps`, dass der Zähler von vorn beginnt. Die Zahlen oben stammen aus dem Selbsttest, in der VM sind sie größer.
 
+### Nachrichten mit dem Host austauschen
+
+`cosmos run` verbindet COM1 selbst mit dem Terminal (`-serial stdio`). Für eine Gegenstelle über TCP startet man QEMU deshalb direkt, im Ordner `VibanOS/` nach `cosmos build`:
+
+```powershell
+qemu-system-x86_64 -M q35 -cpu max -m 512M -drive "file=output-x64/VibanOS.iso,if=none,id=cd,format=raw,readonly=on" -device "ide-cd,drive=cd,bootindex=0" -boot d -no-reboot -no-shutdown -device "ich9-ahci,id=ahci0" -drive "file=disk.img,if=none,id=d0,format=raw" -device "ide-hd,drive=d0,bus=ahci0.0" -vga vmware -netdev "user,id=net0" -device "e1000e,netdev=net0" -serial "tcp:127.0.0.1:4444,server,nowait"
+```
+
+Meldet QEMU `could not load PC BIOS`, fehlt ihm der Pfad zu seinen Dateien: `-L <ordner mit bios-256k.bin>` anhängen. Dann im Hauptordner in einem zweiten Terminal:
+
+```powershell
+python tools/serial-echo.py --host 127.0.0.1 --echo
+```
+
+In VibanOS:
+
+```
+root@VibanOS /mnt/> send Hallo vom Gast
+root@VibanOS /mnt/> receive
+Echo: Hallo vom Gast
+Grüße vom Host
+root@VibanOS /mnt/> chat
+Chat über COM1. 'exit' beendet ihn.
+chat> servus host grüße
+Gegenstelle: Echo: servus host grüße
+chat> exit
+Chat beendet.
+```
+
+„Grüße vom Host“ ist im Terminal des Skripts getippt. Das Skript zeigt nur Zeilen mit gültiger Prüfsumme und übergeht so das Protokoll von COSMOS. Mit PuTTY (Raw, Port 4444) geht es auch, dort stehen die Nachrichten aber zwischen den Meldungen von COSMOS.
+
 ## Bekannte Einschränkungen
 
 - Der Modus Kernel/User ist **simuliert**: COSMOS führt alles im Ring 0 der CPU aus, die Prüfung macht `Syscall.Invoke` in Software. Die Befehle `mode`, `runas` und `seclog` (VIB-12) gibt es noch nicht, ebenso wenig `strace` und `syscall` (VIB-11). Die Nummern 2 (`Read`) und 3 (`OpenFile`) sind reserviert, aber nicht umgesetzt.
-- COM1 wird nur abgefragt, nicht über IRQ4 bedient: COSMOS 3.0.99 lässt über seine öffentliche Schnittstelle keinen eigenen Interrupt für COM1 anmelden. Empfangen (`receive`, Empfangspuffer, `chat`, Prüfsumme aus VIB-10) ist offen.
+- COM1 wird nur abgefragt, nicht über IRQ4 bedient: COSMOS 3.0.99 lässt über seine öffentliche Schnittstelle keinen eigenen Interrupt für COM1 anmelden.
+- COSMOS schreibt sein Protokoll auf denselben Anschluss. Schreibt es mitten in eine Nachricht, passt deren Prüfsumme nicht mehr, und die Gegenstelle verwirft sie. Wiederholt wird sie nicht.
+- Endet eine Zeile ohne Prüfsumme zufällig wie eine (`*` und zwei Hex-Stellen), gilt sie als beschädigt.
 - Treiber lassen sich nicht per Befehl starten oder stoppen, `inb`, `outb` und `beep` (PC-Speaker) fehlen noch (VIB-9). Die Ports greifen über `UnsafeAccessor` auf interne Teile von COSMOS zu und können mit einer neuen Version brechen.
 - Die Tastatur meldet COSMOS selbst, VibanOS zählt nur die abgeholten Tasten.
 - Signale sind nur vier, eigene Handler hat bisher nur `counter` (USR1).

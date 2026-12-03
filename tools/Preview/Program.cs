@@ -40,8 +40,13 @@ namespace VibanOS.Platform
         public static byte In(int port)
         {
             if (port == 0x511) return FwCfgFiles == null ? (byte)0xFF : fwCfgPos < fwCfgData.Length ? fwCfgData[fwCfgPos++] : (byte)0;
-            return 0x20; // COM1: Senderegister frei, nichts empfangen
+            if (port == 0x3F8) return SerialIn.Count > 0 ? SerialIn.Dequeue() : (byte)0;
+            return (byte)(SerialIn.Count > 0 ? 0x21 : 0x20); // COM1: Senderegister frei, Bit 0: Byte empfangen
         }
+
+        // Bytes, die der Host an COM1 geschickt hat.
+        public static readonly Queue<byte> SerialIn = new Queue<byte>();
+        public static void HostSends(string text) { foreach (byte b in System.Text.Encoding.UTF8.GetBytes(text)) SerialIn.Enqueue(b); }
 
         public static void Out(int port, byte value) { if (port == 0x3F8) SerialOut += (char)value; }
 
@@ -676,7 +681,8 @@ namespace VibanOS.Preview
             // Treiber und Interrupts (VIB-9, VIB-10, VIB-14)
             Platform.Hardware.SerialOut = ""; // die Initialisierung schreibt den Baudraten-Teiler auf denselben Port
             Type("send ping\n");
-            Check(Platform.Hardware.SerialOut == "ping\n", "send schreibt die Nachricht auf COM1");
+            Check(Platform.Hardware.SerialOut == "ping*10\n", "send schreibt die Nachricht mit Prüfsumme auf COM1");
+            CheckSerial();
             Driver broken = new BrokenDriver();
             Check(!broken.Start() && broken.Status == DriverStatus.Stopped, "Ein Treiber ohne seine Hardware bleibt gestoppt");
             int interrupts = OS.Interrupts.Entries.Count;
@@ -3732,6 +3738,69 @@ namespace VibanOS.Preview
         {
             try { action(); } catch (MemoryAccessException) { return true; }
             return false;
+        }
+
+        // Senden und Empfangen über COM1 (VIB-10)
+        private static void CheckSerial()
+        {
+            SerialDriver serial = (SerialDriver)OS.Drivers.Find("com1");
+            OS.Shell.Clear();
+            Platform.Hardware.HostSends("Hal");
+            OS.Tick();
+            Check(serial.Messages.Count == 0, "Eine halbe Nachricht bleibt im Empfangspuffer");
+            Platform.Hardware.HostSends("lo Gast\r\nGrüße\n");
+            OS.Tick();
+            Check(serial.Messages.Count == 2, "Zwei Zeilen sind zwei Nachrichten, CR LF zählt einmal");
+            Type("receive\n");
+            Check(Shown("Hallo Gast") && Last().Text == "Grüße" && serial.Messages.Count == 0, "receive zeigt Nachrichten mit Umlauten und leert die Liste");
+            Type("receive\n");
+            Check(Last().Text == "Keine neuen Nachrichten.", "receive ohne Nachrichten");
+            Platform.Hardware.HostSends("ping*10\nping*11\n5 * 3\n");
+            OS.Tick();
+            Check(serial.Messages.Count == 2 && serial.Messages[0] == "ping" && serial.Messages[1] == "5 * 3" && serial.Dropped == 1,
+                "Die Prüfsumme wird geprüft und entfernt, eine falsche verwirft die Nachricht");
+            Type("receive\n");
+            Check(Last().Text.EndsWith("zu viele): 1") && serial.Dropped == 0, "receive nennt verworfene Nachrichten");
+
+            Platform.Hardware.HostSends(new string('x', 1024) + "\n" + new string('y', 1500) + "\nkurz\n");
+            OS.Tick();
+            Check(Platform.Hardware.SerialIn.Count > 0, "Ein Durchlauf liest nur begrenzt viele Bytes");
+            for (int i = 0; i < 20; i++) OS.Tick();
+            Check(serial.Messages.Count == 2 && serial.Messages[0].Length == 1024 && serial.Messages[1] == "kurz" && serial.Dropped == 1,
+                "1024 Bytes passen, eine längere Nachricht fällt ganz weg, die nächste kommt an");
+            for (int i = 0; i < 40; i++) Platform.Hardware.HostSends("n" + i + "\n");
+            for (int i = 0; i < 5; i++) OS.Tick();
+            Check(serial.Messages.Count == 32 && serial.Messages[31] == "n39" && serial.Dropped == 11, "Es bleiben höchstens 32 ungelesene Nachrichten, die neuesten");
+            Type("receive\n");
+
+            Platform.Hardware.HostSends("vorher\n");
+            OS.Tick();
+            Type("chat | wc\n");
+            OS.Tick();
+            Check(!OS.Shell.Asking && serial.Listener == null && serial.Messages.Count == 1, "chat geht nicht in einer Pipe und verliert dabei keine Nachricht");
+            Platform.Hardware.SerialOut = "";
+            Type("chat\n");
+            OS.Tick();
+            Check(OS.Shell.Asking && Last().Text == "Gegenstelle: vorher", "chat zeigt zuerst, was schon wartet");
+            Type("Grü");
+            Platform.Hardware.HostSends("Hallo\n");
+            OS.Tick();
+            Check(Last().Text == "Gegenstelle: Hallo", "chat zeigt Nachrichten auch beim Tippen");
+            Type("ße\n\n");
+            Check(Platform.Hardware.SerialOut.StartsWith("GrÃ¼Ã\u009Fe*") && Platform.Hardware.SerialOut.Split('\n').Length == 2 && OS.Shell.Asking,
+                "chat sendet die Zeile in UTF-8, leere Zeilen nicht, und fragt weiter");
+            Type("exit\n");
+            Check(!OS.Shell.Asking && Last().Text == "Chat beendet." && Platform.Hardware.SerialOut.Split('\n').Length == 2, "exit beendet den Chat und wird nicht gesendet");
+            Platform.Hardware.HostSends("danach\n");
+            OS.Tick();
+            Check(serial.Messages.Count == 1 && serial.Listener == null, "Nach dem Chat sammelt der Treiber wieder für receive");
+            serial.Stop();
+            Type("receive\n");
+            Check(Last().Style == LineStyle.Error, "receive meldet einen gestoppten Treiber");
+            Type("chat\n");
+            Check(Last().Style == LineStyle.Error && !OS.Shell.Asking, "chat startet nicht ohne Treiber");
+            serial.Start();
+            serial.Messages.Clear();
         }
 
         private static ShellLine Last() { return OS.Shell.Lines[OS.Shell.Lines.Count - 1]; }

@@ -186,7 +186,9 @@ Mehr dazu: [Treiber, Systemaufrufe und Interrupts](treiber-und-interrupts.html)
 | Aufruf | Was er tut | Beispiel | Recht |
 | -- | -- | -- | -- |
 | `drivers` | Treiber mit Status | `drivers` | |
-| `send <text>` | Zeile über COM1 senden, erscheint im Terminal von `cosmos run` | `send Hallo vom Gast` | |
+| `send <text>` | Nachricht mit Prüfsumme über COM1 senden, erscheint im Terminal von `cosmos run` | `send Hallo vom Gast` | |
+| `receive` | Über COM1 empfangene Nachrichten anzeigen, danach sind sie gelesen | `receive` | |
+| `chat` | Chat mit der Gegenstelle an COM1, `exit` beendet ihn | `chat` | |
 | `syscalls` | Systemaufrufe mit Nummer und Modus | `syscalls` | |
 | `interrupts` | Interrupts mit Zähler | `interrupts` | |
 | `uptime` | Laufzeit, gezählt vom Timer-Interrupt | `uptime` | |

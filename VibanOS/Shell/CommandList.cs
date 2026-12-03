@@ -114,6 +114,8 @@ namespace VibanOS.Cli
             // Treiber, Systemaufrufe, Interrupts (VIB-9, VIB-10, VIB-11, VIB-14)
             shell.Register(new DriversCommand());
             shell.Register(new SendCommand());
+            shell.Register(new ReceiveCommand());
+            shell.Register(new ChatCommand());
             shell.Register(new SyscallsCommand());
             shell.Register(new InterruptsCommand());
             

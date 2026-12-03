@@ -33,7 +33,7 @@ COSMOS ruft erst `Kernel.BeforeRun()` auf (Festplatte einhängen, Teilsysteme st
 
 1. Tastatur und Maus lesen und an `Desktop` weiterreichen.
 2. `Desktop.Frame()`: Hat sich etwas geändert, werden die geänderten Bereiche neu gezeichnet und angezeigt.
-3. `OS.Tick()`: Timer-Tick zählen, dann bekommt ein bereiter Prozess die CPU, bis er sie abgibt (siehe [Prozesse und Kontextwechsel](#prozesse-und-kontextwechsel)).
+3. `OS.Tick()`: Timer-Tick zählen, laufende Treiber abfragen (`Driver.Poll`, etwa COM1), dann bekommt ein bereiter Prozess die CPU, bis er sie abgibt (siehe [Prozesse und Kontextwechsel](#prozesse-und-kontextwechsel)).
 
 Danach pausiert die Schleife 10 ms, damit sie die CPU nicht ständig voll auslastet. Hat der Durchlauf selbst schon so lange gebraucht, weil er ein großes Stück neu gezeichnet hat, entfällt die Pause. Sie entfällt auch, wenn ein Prozess dran war und der Wechsel zu ihm schon gedauert hat: COSMOS vollzieht ihn erst beim nächsten Interrupt, spätestens nach 10 ms. Scheitert ein Durchlauf mit einer Ausnahme, steht die Meldung im Terminal und im seriellen Protokoll, und es geht weiter. Erst nach drei Fehlern in Folge gibt der Kernel auf, COSMOS zeigt den Fehler dann an und hält an.
 
@@ -123,7 +123,7 @@ Eine neue, leere Platte hat weder Partitionstabelle noch Dateisystem. Der Befehl
 | VIB-7 Speicherschutz | `Memory/`, `Shell/Commands/ProtectionCommands.cs` | Rechte pro Seite, geprüftes `ReadByte`/`WriteByte`, Protokoll, Prozess endet bei Verstoß, gemeinsamer Speicher (`SharePage`, der Rahmen bleibt belegt, solange ihn ein Prozess eingeblendet hat); `protect`, `peek`, `poke`, `memlog`, `share`, `memdemo` | Fertig |
 | VIB-8 Deadlocks | `Sync/`, `Shell/Commands/SyncCommands.cs` | `Mutex`, `Semaphore`, Betriebsmittel (`drucker`, `datei`), Verzeichnis `OS.Locks` mit Freigabe beim Beenden, Deadlock-Erkennung über den Wartet-auf-Graphen, Banker-Algorithmus, Vorführungen, `locks`, `deadlock demo\|check`, `banker on\|off`, `prodcons` | Fertig |
 | VIB-9 Ports | `Drivers/`, `Platform/` | `Driver`, `DriverManager`, `Hardware.In`/`Out`, COM1-Treiber (115200 Baud wie das Protokoll von COSMOS), `drivers` | PC-Speaker, `driver start/stop`, `inb`, `outb`, `beep` |
-| VIB-10 Senden und Empfangen | `Drivers/SerialDriver.cs` | `SendMessage`, `ReadByte`, `send` | Empfangspuffer, `receive`, `chat`, Prüfsumme |
+| VIB-10 Senden und Empfangen | `Drivers/SerialDriver.cs`, `Shell/Commands/KernelCommands.cs`, `tools/serial-echo.py` | Nachrichten als Zeilen in UTF-8 mit Prüfsumme, Empfang über `Driver.Poll` in einen Ringpuffer, `send`, `receive`, `chat`, Gegenstelle in Python | Empfang per Interrupt (COSMOS 3.0.99 bietet IRQ4 nicht öffentlich an) |
 | VIB-11 Systemaufrufe | `Syscalls/` | `SyscallNumber`, `SyscallTable`, `Syscall.Invoke`, Protokoll, neun Aufrufe, `syscalls`; `echo`, `time`, `shutdown`, `reboot` laufen darüber | `strace`, `syscall`, `Read`, `OpenFile` |
 | VIB-12 Syscall-Berechtigungen | `Syscalls/`, `Processes/` | `ProcessMode`, `KernelOnly` je Aufruf, Ablehnung mit Fehlercode und Protokoll | `mode`, `runas`, `seclog` |
 | VIB-13 Kommunikation | `Ipc/` | `Message`, `Mailbox` je Prozess, `Send`, `SendSync`, `Receive`, `TryReceive`, Ping-Pong und Logger, `msg`, `mailbox`, `ipcdemo` | – |
