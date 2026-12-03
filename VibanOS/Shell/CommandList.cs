@@ -115,6 +115,8 @@ namespace VibanOS.Cli
             shell.Register(new DriversCommand());
             shell.Register(new SendCommand());
             shell.Register(new SyscallsCommand());
+            shell.Register(new StraceCommand());
+            shell.Register(new SyscallCommand());
             shell.Register(new InterruptsCommand());
             
             // Interrupts (VIB-14)

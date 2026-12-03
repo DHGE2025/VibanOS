@@ -672,6 +672,31 @@ namespace VibanOS.Preview
                 "Usermode darf nicht herunterfahren");
             Check(Syscall.Invoke(SyscallNumber.GetTime).Error == SyscallResult.Ok, "Usermode darf die Zeit lesen");
             Syscall.ShellMode = ProcessMode.Kernel;
+            string syscallFile = Path.Combine(home, "syscall.txt");
+            File.WriteAllText(syscallFile, "über read");
+            SyscallResult openResult = Syscall.Invoke(SyscallNumber.OpenFile, syscallFile);
+            int fd = openResult.Value is int ? (int)openResult.Value : -1;
+            Check(openResult.Error == SyscallResult.Ok && fd == FileTable.First, "open liefert den ersten freien Dateideskriptor");
+            Check((string)Syscall.Invoke(SyscallNumber.Read, fd).Value == "über read", "read liest die geöffnete Datei");
+            Check(Syscall.Invoke(SyscallNumber.Close, fd).Error == SyscallResult.Ok && FileTable.Open.Count == 0, "close gibt den Deskriptor frei");
+            Check(Syscall.Invoke(SyscallNumber.Read, fd).Error == SyscallResult.Failed, "read auf einen geschlossenen Deskriptor schlägt fehl");
+            Check(Syscall.Invoke(SyscallNumber.OpenFile, Path.Combine(home, "gibtsnicht.txt")).Error == SyscallResult.Failed, "open meldet eine fehlende Datei");
+            Type("strace on\ncat /home/root/syscall.txt\n");
+            int traced = 0;
+            for (int i = 0; i < OS.Shell.Lines.Count; i++)
+                if (OS.Shell.Lines[i].Text.StartsWith("[strace]") && OS.Shell.Lines[i].Style == LineStyle.Muted) traced++;
+            Check(Last().Text == "über read" && traced >= 3 && Syscall.Log[Syscall.Log.Count - 1].EndsWith("close = 0"),
+                "strace on zeigt open, read und close von cat");
+            Type("strace off\ncat /home/root/syscall.txt\n");
+            Check(!Syscall.Trace && Last().Text == "über read" && !OS.Shell.Lines[OS.Shell.Lines.Count - 2].Text.StartsWith("[strace]"),
+                "strace off schaltet das Protokoll ab");
+            Type("syscall 6\n");
+            Check(Last().Text.StartsWith("= 0  Wert:"), "syscall löst einen Systemaufruf direkt aus");
+            Type("syscall 99\n");
+            Check(Last().Style == LineStyle.Error && Last().Text.Contains("Unbekannt"), "syscall meldet eine unbekannte Nummer");
+            Type("syscall 2 abc\n");
+            Check(Last().Style == LineStyle.Error && Last().Text.Contains("Falsche Argumente"), "syscall prüft die Argumente");
+            File.Delete(syscallFile);
 
             // Treiber und Interrupts (VIB-9, VIB-10, VIB-14)
             Platform.Hardware.SerialOut = ""; // die Initialisierung schreibt den Baudraten-Teiler auf denselben Port

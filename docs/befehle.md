@@ -188,6 +188,8 @@ Mehr dazu: [Treiber, Systemaufrufe und Interrupts](treiber-und-interrupts.html)
 | `drivers` | Treiber mit Status | `drivers` | |
 | `send <text>` | Zeile über COM1 senden, erscheint im Terminal von `cosmos run` | `send Hallo vom Gast` | |
 | `syscalls` | Systemaufrufe mit Nummer und Modus | `syscalls` | |
+| <code>strace [on&#124;off]</code> | Systemaufrufe mitprotokollieren, ohne Argument die letzten Einträge | `strace on` | |
+| `syscall <nr> [args]` | Einen Systemaufruf direkt auslösen (zum Testen) | `syscall 6` | |
 | `interrupts` | Interrupts mit Zähler | `interrupts` | |
 | `uptime` | Laufzeit, gezählt vom Timer-Interrupt | `uptime` | |
 | <code>signal &lt;pid&gt; TERM&#124;STOP&#124;CONT&#124;USR1</code> | Signal an einen Prozess, auch als Nummer (15, 19, 18, 10) | `signal 2 STOP` | (P) |
