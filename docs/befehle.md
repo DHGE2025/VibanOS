@@ -186,10 +186,14 @@ Mehr dazu: [Treiber, Systemaufrufe und Interrupts](treiber-und-interrupts.html)
 | Aufruf | Was er tut | Beispiel | Recht |
 | -- | -- | -- | -- |
 | `drivers` | Treiber mit Status | `drivers` | |
-| `send <text>` | Nachricht mit Prüfsumme über COM1 senden, erscheint im Terminal von `cosmos run` | `send Hallo vom Gast` | |
-| `receive` | Über COM1 empfangene Nachrichten anzeigen, danach sind sie gelesen | `receive` | |
-| `chat` | Chat mit der Gegenstelle an COM1, `exit` beendet ihn | `chat` | |
+| `send <text>` | Zeile über COM1 senden, erscheint im Terminal von `cosmos run` | `send Hallo vom Gast` | |
+| <code>driver start&#124;stop &lt;name&gt;</code> | Treiber starten oder stoppen | `driver stop speaker` | DriverManage |
+| `inb <port>` | Ein Byte von einem I/O-Port lesen, dezimal oder mit `0x`. Systemaufruf, nur im Kernelmode | `inb 0x3FD` | DriverManage |
+| `outb <port> <wert>` | Ein Byte auf einen I/O-Port schreiben. Systemaufruf, nur im Kernelmode | `outb 0x3F8 65` | DriverManage |
+| `beep <frequenz> <ms>` | Ton über den PC-Speaker, 20 bis 20000 Hz, bis 10000 ms. Escape bricht ab | `beep 440 500` | |
 | `syscalls` | Systemaufrufe mit Nummer und Modus | `syscalls` | |
+| <code>strace [on&#124;off]</code> | Systemaufrufe mitprotokollieren, ohne Argument die letzten Einträge | `strace on` | |
+| `syscall <nr> [args]` | Einen Systemaufruf direkt auslösen (zum Testen) | `syscall 6` | |
 | `interrupts` | Interrupts mit Zähler | `interrupts` | |
 | `uptime` | Laufzeit, gezählt vom Timer-Interrupt | `uptime` | |
 | <code>signal &lt;pid&gt; TERM&#124;STOP&#124;CONT&#124;USR1</code> | Signal an einen Prozess, auch als Nummer (15, 19, 18, 10) | `signal 2 STOP` | (P) |
