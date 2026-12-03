@@ -98,7 +98,7 @@ namespace VibanOS.Gui
         /// ziehe Ziel nach Ziel · tippe Text · befehl Text (tippt ins Terminal und drückt Eingabe) · taste Name · warte Sekunden.
         /// Für die Vortragsansicht: sprecher Name (gilt ab dem nächsten Schritt) · notiz Stichpunkt (je Zeile einer).
         /// Ziele: dock App, titel App, schliessen App, minimieren App, zoomen App, ecke App (unten rechts, zum Größerziehen),
-        /// knopf App Name, rand links|rechts|oben|unten, mitte.
+        /// knopf App Name, rand links|rechts|oben|unten, mitte, uhr (in der Menüleiste, öffnet und schließt die Mitteilungen).
         /// null mit error, wenn eine Zeile nicht passt.
         /// </summary>
         public static Autopilot Parse(string text, out string error)
@@ -170,7 +170,7 @@ namespace VibanOS.Gui
                 {
                     m.Act = Act.Press;
                     if (!KeyNamed(rest.ToLowerInvariant(), out m.Key, out m.Char))
-                        problem = "Unbekannte Taste '" + rest + "'. Bekannt: enter, escape, tab, leertaste, links, rechts, hoch, runter, entf.";
+                        problem = "Unbekannte Taste '" + rest + "'. Bekannt: enter, escape, tab, leertaste, links, rechts, hoch, runter, entf, suche.";
                 }
                 else if (word == "warte")
                 {
@@ -197,13 +197,13 @@ namespace VibanOS.Gui
         // null: Das Ziel ist richtig geschrieben. Ob es beim Ausführen da ist (offenes Fenster), zeigt sich erst dann.
         private static string CheckTarget(string[] t)
         {
-            if (t.Length == 1 && t[0] == "mitte") return null;
+            if (t.Length == 1 && (t[0] == "mitte" || t[0] == "uhr")) return null;
             if (t.Length == 2 && t[0] == "rand")
                 return t[1] == "links" || t[1] == "rechts" || t[1] == "oben" || t[1] == "unten" ? null : "Rand ist links, rechts, oben oder unten.";
             bool app = t.Length == 2 && (t[0] == "dock" || t[0] == "titel" || t[0] == "schliessen" || t[0] == "minimieren" || t[0] == "zoomen" || t[0] == "ecke");
             if (app || (t.Length == 3 && t[0] == "knopf"))
                 return Icons.Named(t[1]) >= 0 ? null : "Unbekannte App '" + t[1] + "'.";
-            return "Unbekanntes Ziel '" + string.Join(" ", t) + "'. Ziele: dock, titel, schliessen, minimieren, zoomen, ecke, knopf, rand, mitte.";
+            return "Unbekanntes Ziel '" + string.Join(" ", t) + "'. Ziele: dock, titel, schliessen, minimieren, zoomen, ecke, knopf, rand, mitte, uhr.";
         }
 
         private static bool KeyNamed(string name, out Key key, out char c)
@@ -221,6 +221,7 @@ namespace VibanOS.Gui
                 case "hoch": key = Key.Up; return true;
                 case "runter": key = Key.Down; return true;
                 case "entf": key = Key.Delete; return true;
+                case "suche": key = Key.Spotlight; return true; // wie Strg+Leertaste
                 default: return false;
             }
         }
@@ -561,7 +562,7 @@ namespace VibanOS.Gui
         /// <summary>
         /// Die Vorführung für den Vortrag. Sie setzt eine eingerichtete Platte voraus und läuft als root am besten (Rechte,
         /// Prozesse anderer). 'vorfuehrung 15' beginnt bei den Philosophen, 'vorfuehrung 20' bei Niclas, 'vorfuehrung 26'
-        /// bei Basti. Die Teile von Vicken und Finn kommen vor das Danke, jeder Teil räumt hinter sich auf.
+        /// bei Basti, 'vorfuehrung 36' bei Finn, 'vorfuehrung 42' bei Vicken. Jeder Teil räumt hinter sich auf.
         /// </summary>
         public const string Show =
 @"# Vorführung von VibanOS (VIB-40). Start mit 'vorfuehrung', Leertaste: weiter, Escape: Ende.
@@ -1043,24 +1044,59 @@ befehl echo Hallo
 befehl strace off
 
 schritt Mitteilungen
-text Mitteilungen erscheinen oben rechts und stapeln sich. Auch das System meldet sich so, etwa wenn ein Prozess
-text endet oder die Platte fast voll ist.
+text Mitteilungen erscheinen oben rechts und stapeln sich. Ein Klick auf die Uhr öffnet die Mitteilungszentrale mit
+text allen. Auch das System meldet sich so, etwa wenn ein Prozess endet.
 notiz notify zeigt eine eigene Mitteilung, sie blendet sich nach ein paar Sekunden aus.
 notiz Prozessende, Speicherschutz und eine fast volle Platte melden sich von selbst.
 notiz Nicht in der Vorführung: die Suche mit Strg+Leertaste, sie findet Apps und Befehle.
 befehl clear
 befehl notify Hallo vom Vortrag
+warte 0.8
+befehl notify Mitteilungen stapeln sich oben rechts
+warte 0.8
+befehl notify Und blenden sich von selbst aus
+warte 2.5
+klick uhr
+warte 3
+klick uhr
+warte 0.4
+
+schritt Suche
+text Strg+Leertaste öffnet die Suche über allem. Sie rechnet, findet Apps, Befehle und Dateien und startet den Treffer
+text mit Eingabe. Hier rechnet sie und öffnet dann das Spiel Schlange.
+notiz Strg+Leertaste öffnet die Suche, sie liegt über allen Fenstern. Escape schließt sie wieder.
+notiz Eine Rechnung wie 12*7+6 rechnet sie sofort aus, das Ergebnis steht als erster Treffer da.
+notiz Sie findet Apps, Befehle und Dateien. Eingabe startet den markierten Treffer, hier die App Schlange.
+taste suche
+warte 0.8
+tippe 12*7+6
 warte 2
+taste escape
+warte 0.5
+taste suche
+warte 0.6
+tippe schlange
+warte 1.2
+taste enter
+warte 1
 
 schritt Schlange
 text Ein Spiel als eigener Prozess: Die Schlange läuft im Scheduler mit, pausiert beim Verlassen des Fensters und
-text merkt sich die Bestenliste je Nutzer.
+text merkt sich die Bestenliste je Nutzer. Der Autopilot spielt eine kurze Runde.
 notiz Die Schlange ist ein Prozess mit eigenem Schritt je Takt.
 notiz Verlässt man das Fenster, pausiert sie. Die Bestenliste steht in home/<name>/schlange.txt.
-klick dock schlange
-warte 0.8
 klick knopf schlange start
-warte 3
+warte 1
+taste runter
+warte 0.8
+taste links
+warte 1.2
+taste hoch
+warte 0.8
+taste rechts
+warte 1.2
+taste runter
+warte 0.6
 klick schliessen schlange
 warte 0.4
 

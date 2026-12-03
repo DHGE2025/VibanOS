@@ -4571,7 +4571,7 @@ namespace VibanOS.Preview
             string saved = Path.Combine(OS.Shell.CurrentDirectory, "vortrag.txt");
             if (File.Exists(saved)) File.Delete(saved);
             int presses = 0;
-            bool shot = false, fragmented = false, edited = false;
+            bool shot = false, fragmented = false, edited = false, searched = false;
             // Die History der Shell hält nur die letzten 100 Befehle, die Vorführung tippt mehr. Deshalb hier alle sammeln.
             HashSet<string> typed = new HashSet<string>();
             while (desktop.Pilot != null && presses < 3 * show.Slides.Count)
@@ -4592,6 +4592,11 @@ namespace VibanOS.Preview
                     fragmented = true;
                     Check(Shown("aber die größte Lücke hat nur 4 KB"), "In der Vorführung scheitert malloc an externer Fragmentierung und sagt es");
                 }
+                if (title == "Suche" && !searched)
+                {
+                    searched = true;
+                    Check(desktop.Active is SnakeWindow && !desktop.Spotlight.IsOpen, "In der Vorführung öffnet die Suche die App Schlange");
+                }
                 if (title == "Texteditor" && !edited)
                 {
                     edited = true;
@@ -4601,7 +4606,7 @@ namespace VibanOS.Preview
                 Type(" ");
                 presses++;
             }
-            Check(desktop.Pilot == null && presses == show.Slides.Count && shot && fragmented && edited, "Die Vorführung läuft bis zum Ende durch, je Schritt eine Leertaste");
+            Check(desktop.Pilot == null && presses == show.Slides.Count && shot && fragmented && edited && searched, "Die Vorführung läuft bis zum Ende durch, je Schritt eine Leertaste");
             Check(pilot.Missed == 0, "Jedes Ziel des eingebauten Ablaufs war da, als der Autopilot es brauchte (" + pilot.Missed + " fehlten)");
             Check(typed.Contains("ps") && typed.Contains("kill $uhr") && !OS.Shell.Busy, "Die Befehle der Vorführung kamen im Terminal an");
             Check(!OS.Locks.Banker, "Am Ende schaltet die Vorführung den Banker-Algorithmus wieder aus");
