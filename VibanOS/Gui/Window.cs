@@ -48,6 +48,15 @@ namespace VibanOS.Gui
         /// </summary>
         public virtual bool Tick(long ms) { return false; }
 
+        /// <summary>
+        /// Das Fenster hat die Tastatur verloren: ein anderes liegt vorn, es ist im Dock, das V-Menü ist offen oder die Sitzung
+        /// ist gesperrt. Ein Spiel macht hier Pause.
+        /// </summary>
+        public virtual void Deactivated() { }
+
+        /// <summary>Der Prozess, der für das Fenster in der Liste steht. Eine App mit eigenem Programm gibt hier ihren zurück.</summary>
+        public virtual Process CreateProcess(string name) { return new AppProcess(name); }
+
         /// <summary>Das Fenster ist zu (roter Knopf oder sein Prozess wurde beendet). Hier räumt es auf, was es gestartet hat.</summary>
         public virtual void Closed() { }
 

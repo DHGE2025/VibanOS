@@ -105,6 +105,7 @@ VibanOS/
   Users/           Nutzer, Gruppen, Rechte
   Syscalls/        Systemaufrufe mit Modusprüfung
   Drivers/         Treiberverwaltung, COM1
+  Games/           Spiel Schlange und seine Bestenliste
   Ipc/, Sync/      Mailbox, Mutex, Semaphore
   Interrupts/      Interrupt-Verzeichnis, Signale
 docs/

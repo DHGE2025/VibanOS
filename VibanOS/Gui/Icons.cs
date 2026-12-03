@@ -13,10 +13,11 @@ namespace VibanOS.Gui
         public const int Settings = 4;
         public const int About = 5;
         public const int Philosophers = 6;
-        public const int Count = 7;
+        public const int Snake = 7;
+        public const int Count = 8;
 
         // Namen der Apps, wie die Vorführung (Autopilot) sie schreibt. Reihenfolge wie die Nummern oben.
-        private static readonly string[] Names = { "dateien", "terminal", "editor", "aktivitaet", "einstellungen", "info", "philosophen" };
+        private static readonly string[] Names = { "dateien", "terminal", "editor", "aktivitaet", "einstellungen", "info", "philosophen", "schlange" };
 
         // Titel der Apps, wie die Suche (Spotlight) sie zeigt und findet. Dieselbe Reihenfolge, gleich dem Titel des Fensters.
         private static readonly string[] Titles =
@@ -104,6 +105,18 @@ namespace VibanOS.Gui
                 s.FillCircle(cx, cy, size * 2 / 5, T.Color.TextOnAccent);
                 for (int i = 0; i < SeatX.Length; i++)
                     s.FillCircle(cx + SeatX[i] * ring / 100, cy + SeatY[i] * ring / 100, seat, T.Color.TextOnAccent);
+            }
+            else if (icon == Snake)
+            {
+                // Eine Schlange in S-Form, in den Farben des Motivs Nordlicht.
+                s.FillRoundRect(x, y, size, size, r, T.Color.AuroraBlob1, T.Color.AuroraBlob2);
+                int t = size / 8, w = size / 2, left = x + size / 4, top = y + size / 4, step = (size / 2 - t) / 2;
+                s.FillRoundRect(left, top, w, t, t / 2, T.Color.TextOnAccent);
+                s.FillRoundRect(left, top, t, step + t, t / 2, T.Color.TextOnAccent);
+                s.FillRoundRect(left, top + step, w, t, t / 2, T.Color.TextOnAccent);
+                s.FillRoundRect(left + w - t, top + step, t, step + t, t / 2, T.Color.TextOnAccent);
+                s.FillRoundRect(left, top + 2 * step, w, t, t / 2, T.Color.TextOnAccent);
+                s.FillCircle(left + w, top + t / 2, t * 2, T.Color.TextOnAccent); // der Kopf
             }
             else
             {
