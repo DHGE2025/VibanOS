@@ -121,6 +121,7 @@ namespace VibanOS.Gui
         private bool screenSaver;
         private long lastInput;
         private bool systemMenu;
+        private readonly Spotlight spotlight; // die Suche (VIB-33), liegt offen über allem
         private const string LockLabel = "Bildschirm sperren";
         private const string LockShortcut = "F8";
         private const int MenuLogoSize = T.Size.MenuBar - 3 * T.Space.XS;
@@ -132,6 +133,9 @@ namespace VibanOS.Gui
         {
             get { return Fonts.Body.Measure(LockLabel) + Fonts.Caption.Measure(LockShortcut) + 3 * T.Space.M; }
         }
+
+        /// <summary>Die Suche. Der Selbsttest fragt darüber nach ihren Treffern.</summary>
+        internal Spotlight Spotlight { get { return spotlight; } }
 
         /// <summary>Der Anmeldebildschirm. Der Selbsttest fragt darüber, ob die Nutzerwahl offen ist.</summary>
         public LoginScreen Login { get { return login; } }
@@ -206,6 +210,7 @@ namespace VibanOS.Gui
         {
             login.Clock = () => Clock(); // auch eine später eingesetzte Uhr (Selbsttest) gilt für die Anmeldung
             lockScreen.Clock = () => Clock();
+            spotlight = new Spotlight(this);
             wallpaper = new Surface(width, height);
             scene = new Surface(width, height);
             PaintWallpaper();
@@ -374,6 +379,13 @@ namespace VibanOS.Gui
             VibanOS.Users.User was = OS.Users.Current;
             if (Locked) login.OnKey(key, c);
             else if (key == Key.F8) { LockSession(false); return; }
+            else if (key == Key.Spotlight)
+            {
+                if (spotlight.IsOpen) spotlight.Close();
+                else OpenSpotlight();
+                return;
+            }
+            else if (spotlight.IsOpen) spotlight.OnKey(key, c);
             else if (systemMenu)
             {
                 if (key == Key.Escape) { systemMenu = false; OS.Changed = true; }
@@ -389,16 +401,29 @@ namespace VibanOS.Gui
             OS.Changed = true;
         }
 
-        private void LockSession(bool saver)
+        private void OpenSpotlight()
         {
             systemMenu = false;
-            screenSaver = saver;
-            lockScreen.SetSessionUser(OS.Users.Current);
-            Settings.SetLockKeyboard(true);
-            // Zug und Einrasten enden an der aktuellen Lage des Fensters.
+            EndDrag();
+            spotlight.Open();
+        }
+
+        // Zug und Einrasten enden an der aktuellen Lage des Fensters.
+        private void EndDrag()
+        {
             dragging = resizing = snapPartner = null;
             snapEdges = 0;
             shape = ArrowShape;
+        }
+
+        private void LockSession(bool saver)
+        {
+            systemMenu = false;
+            spotlight.Close();
+            screenSaver = saver;
+            lockScreen.SetSessionUser(OS.Users.Current);
+            Settings.SetLockKeyboard(true);
+            EndDrag();
             Redraw();
         }
 
@@ -445,6 +470,19 @@ namespace VibanOS.Gui
             }
 
             if (SessionLocked) return;
+            if (spotlight.IsOpen)
+            {
+                if (pressed)
+                {
+                    // Wie bei einer Taste: Ein angeklickter Befehl kann abmelden oder den Nutzer wechseln.
+                    VibanOS.Users.User was = OS.Users.Current;
+                    spotlight.OnClick(x, y);
+                    if (was != OS.Users.Current) Settings.Load(OS.Users.Current);
+                    OS.Changed = true;
+                }
+                shape = ArrowShape;
+                return;
+            }
 
             // Erst an die Stelle der Maus, dann loslassen: Bewegung und Loslassen können im selben Durchlauf ankommen,
             // das Fenster bliebe sonst einen Schritt hinter der Maus zurück.
@@ -833,6 +871,8 @@ namespace VibanOS.Gui
                 if (transitions[i].Done(ms)) transitions.RemoveAt(i);
                 OS.Changed = true;
             }
+            if (spotlight.Tick(ms)) OS.Changed = true;
+            // Fenster, die sich öfter als einmal je Sekunde ändern (Philosophen).
             // Wer die Tastatur verloren hat, erfährt es (Schlange macht Pause).
             Window inFront = Locked || SessionLocked || systemMenu ? null : Active;
             if (inFront != lastFront && lastFront != null) lastFront.Deactivated();
@@ -936,6 +976,7 @@ namespace VibanOS.Gui
             for (int i = 0; i < transitions.Count; i++)
                 if (!transitions[i].Incoming) transitions[i].Draw(scene, ms);
             if (systemMenu) DrawSystemMenu();
+            spotlight.Draw(scene);
             if (pilot != null)
             {
                 pilot.DrawPanel(scene, (scene.Width - PanelWidth) / 2, PanelY, PanelWidth);
@@ -946,6 +987,7 @@ namespace VibanOS.Gui
         private void StartPilot(Autopilot p)
         {
             systemMenu = false;
+            spotlight.Close();
             pilot = p;
             Relayout(true);
         }

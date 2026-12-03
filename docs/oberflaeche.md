@@ -5,7 +5,7 @@ title: Oberfläche
 
 # Oberfläche
 
-Aufgaben: VIB-16 (Anmeldung), VIB-27 (Sperrbildschirm), VIB-37 (Bildschirm und Neuzeichnen) und die Apps · Code: [`VibanOS/Gui/`](https://github.com/DHGE2025/VibanOS/tree/development/VibanOS/Gui), [`VibanOS/Graphics/`](https://github.com/DHGE2025/VibanOS/tree/development/VibanOS/Graphics), [`Design/Tokens.cs`](https://github.com/DHGE2025/VibanOS/blob/development/VibanOS/Design/Tokens.cs)
+Aufgaben: VIB-16 (Anmeldung), VIB-27 (Sperrbildschirm), VIB-33 (Suche), VIB-37 (Bildschirm und Neuzeichnen) und die Apps · Code: [`VibanOS/Gui/`](https://github.com/DHGE2025/VibanOS/tree/development/VibanOS/Gui), [`VibanOS/Graphics/`](https://github.com/DHGE2025/VibanOS/tree/development/VibanOS/Graphics), [`Design/Tokens.cs`](https://github.com/DHGE2025/VibanOS/blob/development/VibanOS/Design/Tokens.cs)
 
 ![Der Schreibtisch von VibanOS](design/schreibtisch.png)
 
@@ -30,6 +30,7 @@ Jedes Fenster leitet von `Window` ab und zeichnet nur seinen Inhalt. Es steht zu
 | `SettingsWindow`, `Settings` | [`Gui/SettingsWindow.cs`](https://github.com/DHGE2025/VibanOS/blob/development/VibanOS/Gui/SettingsWindow.cs), [`Core/Settings.cs`](https://github.com/DHGE2025/VibanOS/blob/development/VibanOS/Core/Settings.cs) | Auflösung, Akzentfarbe, Bildschirmschoner, Tastatur, großer Mauszeiger, je Nutzer in `home/<name>/settings.txt` |
 | `SnakeWindow`, `SnakeGame`, `HighScores` | [`Gui/SnakeWindow.cs`](https://github.com/DHGE2025/VibanOS/blob/development/VibanOS/Gui/SnakeWindow.cs), [`Games/`](https://github.com/DHGE2025/VibanOS/tree/development/VibanOS/Games) | Das Spiel Schlange: Fenster, Regeln und Prozess, Bestenliste |
 | `AboutWindow` | [`Gui/AboutWindow.cs`](https://github.com/DHGE2025/VibanOS/blob/development/VibanOS/Gui/AboutWindow.cs) | „Über VibanOS“ |
+| `Spotlight`, `Calculator` | [`Gui/Spotlight.cs`](https://github.com/DHGE2025/VibanOS/blob/development/VibanOS/Gui/Spotlight.cs), [`Core/Calculator.cs`](https://github.com/DHGE2025/VibanOS/blob/development/VibanOS/Core/Calculator.cs) | Suche über allem: Apps, Dateien im Home-Ordner, Befehle, kleiner Rechner |
 | `Transition` | [`Gui/Transition.cs`](https://github.com/DHGE2025/VibanOS/blob/development/VibanOS/Gui/Transition.cs) | Animationen beim Öffnen, Schließen und Minimieren |
 | `Surface`, `Font` | [`Graphics/`](https://github.com/DHGE2025/VibanOS/tree/development/VibanOS/Graphics) | Zeichenfläche, Schrift, Vermessen der geänderten Kacheln |
 
@@ -40,6 +41,7 @@ Für die Oberfläche gibt es keine Shell-Befehle, man bedient sie mit Maus und T
 - Fenster an der Titelleiste ziehen, an einen Bildschirmrand gezogen docken sie an (Hälfte oder Viertel). Rot schließt, Gelb minimiert ins Dock, Grün vergrößert. Fenster, die mitwachsen, lassen sich an Rändern und Ecken ziehen.
 - Das Dock öffnet Dateien, Terminal, Texteditor, Aktivitätsanzeige, Systemeinstellungen, „Über VibanOS“, die Philosophen (siehe [Synchronisation](synchronisation.html)) und das Spiel Schlange.
 - `vorfuehrung` im Terminal lässt einen Autopiloten die Oberfläche bedienen, Schritt für Schritt mit der Leertaste (siehe [Vorführung](vorfuehrung.html#autopilot)).
+- Strg+Leertaste öffnet die Suche, dasselbe Kürzel, Escape oder ein Klick daneben schließt sie. Sie findet Apps, Dateien im eigenen Home-Ordner samt Unterordnern und Befehle. Pfeil auf und ab wählen, Eingabe oder ein Klick öffnet. Ein ganz getippter Befehl (auch mit Argumenten, `echo hallo`) läuft im Terminal, ein angefangener wird erst ergänzt. `12*7` zeigt sofort `84` (`+ - * /`, Klammern, Kommazahlen), Eingabe übernimmt das Ergebnis ins Feld.
 - Schlange: Pfeiltasten steuern, Leertaste startet und macht Pause. Eine Speicherseite bringt 10 Punkte und macht die Schlange länger. Nach je fünf Seiten erscheint kurz ein grünes `free`: 30 Punkte, und sie wird kürzer. Die besten fünf Ergebnisse stehen je Nutzer in `home/<name>/schlange.txt`.
 - F8 oder das V-Menü links in der Menüleiste sperren die Sitzung.
 - In Dateien: ein Klick wählt, ein zweiter öffnet, F2 benennt um, Entf löscht.
