@@ -83,6 +83,7 @@ namespace VibanOS.Processes
             Process p = Get(id);
             if (p == null) return false;
             p.State = ProcessState.Terminated;
+            RecordEnd(p);
             p.Mailbox.Close();
             Release(id);
             All.RemoveAt(IndexOf(id));
@@ -144,7 +145,12 @@ namespace VibanOS.Processes
 
         internal void RecordEnd(Process process)
         {
-            if (process.EndTick < 0) process.EndTick = tick;
+            if (process.EndTick >= 0) return;
+            process.EndTick = tick;
+            // Jedes Ende kommt genau einmal hier vorbei: von selbst, mit einem Fehler, durch kill, Signal Term oder exit.
+            if (!process.Quiet)
+                Notifications.ShowAll(Text.HasPrefix(process.Output, "Abbruch:") ? "Prozess abgebrochen" : "Prozess beendet",
+                    process.Name + " (PID " + process.Id + ")");
         }
 
         /// <summary>

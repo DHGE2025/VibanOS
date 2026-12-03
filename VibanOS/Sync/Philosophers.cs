@@ -101,7 +101,11 @@ namespace VibanOS.Sync
         public void Clear()
         {
             for (int i = 0; i < Seats; i++)
-                if (Seated[i] != null) OS.Processes.Kill(Seated[i].Id);
+            {
+                if (Seated[i] == null) continue;
+                Seated[i].Quiet = true;
+                OS.Processes.Kill(Seated[i].Id);
+            }
         }
 
         /// <summary>Lebt der Philosoph an diesem Platz?</summary>

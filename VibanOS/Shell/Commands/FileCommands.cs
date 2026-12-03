@@ -419,6 +419,7 @@ namespace VibanOS.Cli.Commands
             ulong total, free;
             if (!Vfs.Available) { shell.Error("Kein Dateisystem eingebunden."); return; }
             if (!Hardware.DiskSpace(out total, out free)) { shell.Error("Der freie Platz lässt sich nicht ermitteln."); return; }
+            Notifications.CheckDisk(total, free);
             shell.WriteLine(Vfs.Root + "  " + Text.Bytes(total) + " gesamt, " + Text.Bytes(total - free) + " belegt, " + Text.Bytes(free) + " frei");
         }
     }

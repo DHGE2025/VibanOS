@@ -120,6 +120,8 @@ namespace VibanOS.Gui
         private readonly LoginScreen lockScreen = new LoginScreen();
         private bool screenSaver;
         private long lastInput;
+        private readonly NotificationCenter notices = new NotificationCenter(); // Mitteilungen (VIB-34)
+        private int clockX; // ab hier steht in der Menüleiste die Uhr, ein Klick öffnet die Mitteilungszentrale
         private bool systemMenu;
         private readonly Spotlight spotlight; // die Suche (VIB-33), liegt offen über allem
         private const string LockLabel = "Bildschirm sperren";
@@ -134,6 +136,8 @@ namespace VibanOS.Gui
             get { return Fonts.Body.Measure(LockLabel) + Fonts.Caption.Measure(LockShortcut) + 3 * T.Space.M; }
         }
 
+        /// <summary>Die Mitteilungen. Der Selbsttest fragt darüber, was gerade zu sehen ist.</summary>
+        internal NotificationCenter Notices { get { return notices; } }
         /// <summary>Die Suche. Der Selbsttest fragt darüber nach ihren Treffern.</summary>
         internal Spotlight Spotlight { get { return spotlight; } }
 
@@ -378,6 +382,7 @@ namespace VibanOS.Gui
 
             VibanOS.Users.User was = OS.Users.Current;
             if (Locked) login.OnKey(key, c);
+            else if (key == Key.Escape && notices.IsOpen) { notices.Close(); return; }
             else if (key == Key.F8) { LockSession(false); return; }
             else if (key == Key.Spotlight)
             {
@@ -505,6 +510,14 @@ namespace VibanOS.Gui
         // Ein Klick: Dock, Fensterrand, Fensterknopf, Titelleiste oder Inhalt.
         private void Press(int x, int y)
         {
+            if (y < T.Size.MenuBar && x >= clockX - T.Space.S)
+            {
+                systemMenu = false;
+                notices.Toggle();
+                return;
+            }
+            // Der Autopilot klickt durch eine Mitteilung hindurch, sonst träfe er sein Ziel darunter nicht.
+            if ((pilot == null || notices.IsOpen) && notices.OnClick(x, y, scene.Width, AreaBottom)) return;
             if (y < T.Size.MenuBar && x >= T.Space.S && x < T.Space.L + MenuLogoSize + T.Space.S)
             {
                 systemMenu = !systemMenu;
@@ -551,6 +564,7 @@ namespace VibanOS.Gui
         // Wie beim Klick gilt das vorderste Fenster, ein Rand unter einem anderen Fenster oder dem Dock zählt nicht.
         private int EdgeUnder(int x, int y)
         {
+            if (notices.Covers(x, y, scene.Width, AreaBottom)) return 0;
             if (x >= DockX && x < DockX + DockWidth && y >= DockY && y < DockY + DockHeight) return 0;
             for (int i = windows.Count - 1; i >= 0; i--)
             {
@@ -723,7 +737,11 @@ namespace VibanOS.Gui
         private void Close(Window w)
         {
             w.Closed();
-            if (w.Process != null) OS.Processes.Kill(w.Process.Id);
+            if (w.Process != null)
+            {
+                w.Process.Quiet = true; // das Schließen sieht man, eine Mitteilung braucht es nicht
+                OS.Processes.Kill(w.Process.Id);
+            }
             w.Process = null;
             int icon = IconOf(w);
             Animate(w, Motion.Close, icon);
@@ -864,6 +882,9 @@ namespace VibanOS.Gui
             if (SessionLocked && !screenSaver && (lockScreen.LockExpired(now) || lockScreen.NeedsFrame(ms)))
                 OS.Changed = true;
 
+            if (Locked || SessionLocked) notices.Hide();
+            else if (notices.Tick(ms)) OS.Changed = true;
+
             // Laufende Animationen brauchen jedes Mal ein neues Bild, auch das erste nach ihrem Ende.
             for (int i = transitions.Count - 1; i >= 0; i--)
             {
@@ -975,6 +996,7 @@ namespace VibanOS.Gui
             // Was geht, liegt obenauf: Beim Minimieren taucht das Fenster so sichtbar ins Dock.
             for (int i = 0; i < transitions.Count; i++)
                 if (!transitions[i].Incoming) transitions[i].Draw(scene, ms);
+            notices.Draw(scene, AreaBottom);
             if (systemMenu) DrawSystemMenu();
             spotlight.Draw(scene);
             if (pilot != null)
@@ -986,6 +1008,7 @@ namespace VibanOS.Gui
 
         private void StartPilot(Autopilot p)
         {
+            notices.Close();
             systemMenu = false;
             spotlight.Close();
             pilot = p;
@@ -1110,7 +1133,9 @@ namespace VibanOS.Gui
 
             string clock = Text.Date(now) + "  " + Text.Time(now);
             if (Settings.ShowSeconds) clock += ":" + Text.Two(now.Second);
-            int x = s.Width - T.Space.L - Fonts.Body.Measure(clock);
+            int x = clockX = s.Width - T.Space.L - Fonts.Body.Measure(clock);
+            if (notices.IsOpen) s.FillRoundRect(x - T.Space.S, T.Space.XS, s.Width - T.Space.L - x + 2 * T.Space.S,
+                T.Size.MenuBar - 2 * T.Space.XS, T.Radius.S, T.Color.Raised);
             s.DrawText(Fonts.Body, clock, x, textY, T.Color.TextPrimary);
             string user = OS.Users.Current.Name;
             s.DrawText(Fonts.Body, user, x - T.Space.L - Fonts.Body.Measure(user), textY, T.Color.TextSecondary);

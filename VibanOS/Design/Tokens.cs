@@ -133,6 +133,7 @@ namespace VibanOS.Design
             public const int WindowMinHeight = 280;
             public const int SnapEdge = 4;      // so nah am Bildschirmrand dockt ein gezogenes Fenster an
             public const int SnapCorner = 48;   // so weit reicht eine Ecke beim Andocken an den Rändern entlang
+            public const int Notification = 320; // Breite einer Mitteilung und der Mitteilungszentrale
             public const int Seat = 56;         // Platz eines Philosophen in der App Philosophen
             public const int Plate = 30;        // Teller vor jedem Platz
             public const int Fork = 26;         // Länge einer Gabel, breit ist sie Space.XS
@@ -170,6 +171,10 @@ namespace VibanOS.Design
             public const int Hover = 120;       // Nutzerbild unter der Maus wächst, Ring blendet ein
             public const int Fade = 150;        // neuer Platzhalter im Feld blendet ein
             public const int Blink = 500;       // Einfügemarke im Feld: so lange an, dann so lange aus
+
+            // Mitteilungen
+            public const int Notify = 300;      // gleitet herein, rückt auf und gleitet hinaus
+            public const int NotifyStay = 5000; // so lange steht sie dazwischen
 
             // App Philosophen
             public const int Fork = 250;        // eine Gabel wandert zum Teller und zurück

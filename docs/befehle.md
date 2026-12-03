@@ -20,6 +20,7 @@ Mehr dazu: [Shell](shell.html)
 | `help` | Alle Befehle mit Aufruf und Beschreibung | <code>help &#124; grep Prozess</code> | |
 | `echo <text>` | Text ausgeben, über den Systemaufruf `write` | `echo Hallo $USER` | |
 | `clear` | Terminal leeren | `clear` | |
+| `notify <text>` | Mitteilung oben rechts zeigen, sie verschwindet nach fünf Sekunden (siehe [Oberfläche](oberflaeche.html)) | `notify Hallo` | |
 | `time` | Datum und Uhrzeit der VM (Weltzeit) | `time` | |
 | `reboot` | Platte aushängen und neu starten | `reboot` | Shutdown |
 | `shutdown` | Platte aushängen und ausschalten | `sudo shutdown` | Shutdown |

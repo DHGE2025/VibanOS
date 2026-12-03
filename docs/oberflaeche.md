@@ -32,6 +32,7 @@ Jedes Fenster leitet von `Window` ab und zeichnet nur seinen Inhalt. Es steht zu
 | `AboutWindow` | [`Gui/AboutWindow.cs`](https://github.com/DHGE2025/VibanOS/blob/development/VibanOS/Gui/AboutWindow.cs) | „Über VibanOS“ |
 | `Spotlight`, `Calculator` | [`Gui/Spotlight.cs`](https://github.com/DHGE2025/VibanOS/blob/development/VibanOS/Gui/Spotlight.cs), [`Core/Calculator.cs`](https://github.com/DHGE2025/VibanOS/blob/development/VibanOS/Core/Calculator.cs) | Suche über allem: Apps, Dateien im Home-Ordner, Befehle, kleiner Rechner |
 | `Transition` | [`Gui/Transition.cs`](https://github.com/DHGE2025/VibanOS/blob/development/VibanOS/Gui/Transition.cs) | Animationen beim Öffnen, Schließen und Minimieren |
+| `NotificationCenter`, `Notifications` | [`Gui/NotificationCenter.cs`](https://github.com/DHGE2025/VibanOS/blob/development/VibanOS/Gui/NotificationCenter.cs), [`Core/Notifications.cs`](https://github.com/DHGE2025/VibanOS/blob/development/VibanOS/Core/Notifications.cs) | Mitteilungen oben rechts und Mitteilungszentrale (VIB-34) |
 | `Surface`, `Font` | [`Graphics/`](https://github.com/DHGE2025/VibanOS/tree/development/VibanOS/Graphics) | Zeichenfläche, Schrift, Vermessen der geänderten Kacheln |
 
 ## Bedienung

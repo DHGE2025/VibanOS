@@ -201,6 +201,7 @@ namespace VibanOS.Memory
         private MemoryAccessException Fault(string message)
         {
             Log.Add(message);
+            Notifications.ShowAll("Speicherschutz", message);
             return new MemoryAccessException(message);
         }
     }
