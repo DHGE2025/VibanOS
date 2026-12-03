@@ -4572,9 +4572,12 @@ namespace VibanOS.Preview
             if (File.Exists(saved)) File.Delete(saved);
             int presses = 0;
             bool shot = false, fragmented = false, edited = false;
+            // Die History der Shell hält nur die letzten 100 Befehle, die Vorführung tippt mehr. Deshalb hier alle sammeln.
+            HashSet<string> typed = new HashSet<string>();
             while (desktop.Pilot != null && presses < 3 * show.Slides.Count)
             {
                 Play(50);
+                typed.UnionWith(OS.Shell.History);
                 if (desktop.Pilot == null || !pilot.Waiting) continue;
                 string title = pilot.Slides[pilot.Index].Title;
                 if (title == "Deadlock" && !shot)
@@ -4600,20 +4603,22 @@ namespace VibanOS.Preview
             }
             Check(desktop.Pilot == null && presses == show.Slides.Count && shot && fragmented && edited, "Die Vorführung läuft bis zum Ende durch, je Schritt eine Leertaste");
             Check(pilot.Missed == 0, "Jedes Ziel des eingebauten Ablaufs war da, als der Autopilot es brauchte (" + pilot.Missed + " fehlten)");
-            Check(Shown("ps") && OS.Shell.History.Contains("kill $uhr") && !OS.Shell.Busy, "Die Befehle der Vorführung kamen im Terminal an");
+            Check(typed.Contains("ps") && typed.Contains("kill $uhr") && !OS.Shell.Busy, "Die Befehle der Vorführung kamen im Terminal an");
             Check(!OS.Locks.Banker, "Am Ende schaltet die Vorführung den Banker-Algorithmus wieder aus");
-            Check(!Directory.Exists(Path.Combine(home, "projekt")) && !Directory.Exists(Path.Combine(home, "sicherung")) && OS.Shell.History.Contains("cp -r projekt sicherung"),
+            Check(!Directory.Exists(Path.Combine(home, "projekt")) && !Directory.Exists(Path.Combine(home, "sicherung")) && typed.Contains("cp -r projekt sicherung"),
                 "Die Vorführung kopiert mit cp -r und räumt mit rm -r wieder auf");
             Check(!File.Exists(Path.Combine(home, "notiz.txt")) && !File.Exists(Path.Combine(home, "alt-notiz.txt")),
                 "Die Vorführung benennt notiz.txt in Dateien um und löscht sie dort");
-            Check(OS.Shell.History.Contains("sh runde.sh") && File.Exists(Path.Combine(home, "runde.sh")), "Die Vorführung schreibt ein Skript und startet es mit sh");
-            Check(OS.Users.Find("gast") == null && OS.Users.Find("root") != null && OS.Shell.History.Contains("usermod -aG admin gast"),
+            Check(typed.Contains("sh runde.sh") && File.Exists(Path.Combine(home, "runde.sh")), "Die Vorführung schreibt ein Skript und startet es mit sh");
+            Check(OS.Users.Find("gast") == null && OS.Users.Find("root") != null && typed.Contains("usermod -aG admin gast"),
                 "Die Vorführung legt gast an, gibt ihm admin und löscht ihn wieder, root bleibt");
-            Check(Shown("fragtest") && OS.Shell.History.Contains("mfree $f") && OS.Memory.Heap.Used.Count == 0 && OS.Memory.HeapFrame < 0,
+            Check(typed.Contains("fragtest") && typed.Contains("mfree $f") && OS.Memory.Heap.Used.Count == 0 && OS.Memory.HeapFrame < 0,
                 "Die Vorführung zeigt die Fragmentierung und gibt am Ende alle Blöcke wieder frei");
-            Check(Shown("memdemo") && Shown("memlog"), "Die Vorführung zeigt den Speicherschutz und das Protokoll");
-            Check(OS.Shell.History.Contains("rm vortrag.txt") && !File.Exists(saved), "Die Vorführung löscht die Datei aus dem Texteditor wieder");
-            Check(!File.Exists(Path.Combine(home, "liste.txt")) && OS.Shell.History.Contains("kill $p"), "Antonios und Bastis Teil räumen ihre Dateien und Prozesse weg");
+            Check(typed.Contains("memdemo") && typed.Contains("memlog"), "Die Vorführung zeigt den Speicherschutz und das Protokoll");
+            Check(typed.Contains("rm vortrag.txt") && !File.Exists(saved), "Die Vorführung löscht die Datei aus dem Texteditor wieder");
+            Check(!File.Exists(Path.Combine(home, "liste.txt")) && typed.Contains("kill $p"), "Antonios und Bastis Teil räumen ihre Dateien und Prozesse weg");
+            Check(typed.Contains("send Hallo vom Vortrag") && typed.Contains("schedtest") && typed.Contains("ipcdemo async") && !(desktop.Active is SnakeWindow),
+                "Die Teile von Finn und Vicken laufen durch, die Schlange ist am Ende zu");
             TalkChecks(show);
             desktop.Open(Icons.Philosophers);
             Settle();
@@ -4646,8 +4651,10 @@ namespace VibanOS.Preview
                 "Die Vorführung meldet jeden Schritt einmal mit Titel, Sprecher, Text und Stichpunkten, am Ende ihr Ende (" + lines.Count + " Zeilen)");
             Check(ascii, "Die Meldungen der Vorführung bestehen nur aus ASCII");
             int niclas = show.Slides.FindIndex(sl => sl.Title == "Fenstergröße"), basti = show.Slides.FindIndex(sl => sl.Title == "Texteditor");
-            Check(niclas > 0 && show.Slides[niclas - 1].Speaker == "Antonio" && show.Slides[niclas].Speaker == "Niclas" && show.Slides[basti].Speaker == "Basti",
-                "Der eingebaute Ablauf wechselt von Antonio zu Niclas und Basti");
+            int finn = show.Slides.FindIndex(sl => sl.Title == "Treiber und Ports"), vicken = show.Slides.FindIndex(sl => sl.Title == "Scheduling");
+            Check(niclas > 0 && show.Slides[niclas - 1].Speaker == "Antonio" && show.Slides[niclas].Speaker == "Niclas" && show.Slides[basti].Speaker == "Basti"
+                && show.Slides[finn].Speaker == "Finn" && show.Slides[vicken].Speaker == "Vicken" && finn > basti && vicken > finn,
+                "Der eingebaute Ablauf wechselt von Antonio zu Niclas, Basti, Finn und Vicken");
             var b = new System.Text.StringBuilder();
             Autopilot.Json(b, "a\"b\\c\nä€");
             Check(b.ToString() == @"""a\""b\\c\u000a\u00e4\u20ac""", "Json schreibt Anführungszeichen, Rückstriche, Steuerzeichen und Umlaute als Escapes");

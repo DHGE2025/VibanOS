@@ -567,7 +567,7 @@ namespace VibanOS.Gui
 @"# Vorführung von VibanOS (VIB-40). Start mit 'vorfuehrung', Leertaste: weiter, Escape: Ende.
 # Eine Datei vorfuehrung.txt im aktuellen Ordner geht vor. Aufbau steht in docs/vorfuehrung.md.
 # sprecher und notiz sieht nur die Vortragsansicht der Werkstatt (auf dem Mac), nicht der Beamer.
-# Teile: Antonio, Niclas, Basti. Die Teile von Vicken und Finn kommen vor dem Danke dazu, siehe Ende.
+# Teile: Antonio, Niclas, Basti, Finn, Vicken, dann das Danke.
 
 # ==== Teil Antonio: Grundlage, Oberfläche, Dateien, Prozesse, Interrupts, Netzwerk, Deadlocks ====
 sprecher Antonio
@@ -1009,7 +1009,103 @@ notiz Rot heißt: nicht mergen.
 befehl clear
 befehl kill $p
 
-# ==== Offen: Hier kommen die Teile von Vicken und Finn dazu ====
+# ==== Teil Finn: Treiber, serielle Schnittstelle, Systemaufrufe, Mitteilungen, Schlange ====
+sprecher Finn
+
+schritt Treiber und Ports
+text Treiber sprechen über Ports direkt mit der Hardware: COM1 für die serielle Schnittstelle, der PC-Speaker für Töne.
+text drivers zeigt alle mit Status, inb liest einen Port, beep spielt einen Ton.
+notiz drivers listet die Treiber mit Status, driver start und stop schalten sie.
+notiz inb und outb greifen direkt auf Ports zu, nur im Kernelmode.
+notiz beep 440 300: Kammerton A über Kanal 2 des Timer-Chips, 300 ms lang.
+befehl clear
+befehl drivers
+befehl inb 0x61
+befehl beep 440 300
+
+schritt Serielle Schnittstelle
+text send schickt eine Nachricht mit Prüfsumme über COM1. In QEMU kommt sie auf dem Rechner an, receive und chat
+text lesen in die andere Richtung.
+notiz send hängt eine Prüfsumme an und schreibt über den COM1-Treiber, 115200 Baud.
+notiz Die Nachricht steht jetzt in der Ausgabe von QEMU auf dem Mac.
+notiz Über denselben Weg bekommt die Vortragsansicht ihre Schritte.
+befehl clear
+befehl send Hallo vom Vortrag
+
+schritt Systemaufrufe
+text Befehle wie echo und cat gehen über Systemaufrufe statt direkt an den Kernel. strace zeigt jeden Aufruf mit
+text Argumenten und Ergebnis.
+notiz Zwölf Systemaufrufe, darunter open, read und close mit einer Tabelle offener Dateien.
+notiz strace on protokolliert jeden Aufruf, strace off schaltet es wieder ab.
+befehl clear
+befehl strace on
+befehl echo Hallo
+befehl strace off
+
+schritt Mitteilungen
+text Mitteilungen erscheinen oben rechts und stapeln sich. Auch das System meldet sich so, etwa wenn ein Prozess
+text endet oder die Platte fast voll ist.
+notiz notify zeigt eine eigene Mitteilung, sie blendet sich nach ein paar Sekunden aus.
+notiz Prozessende, Speicherschutz und eine fast volle Platte melden sich von selbst.
+notiz Nicht in der Vorführung: die Suche mit Strg+Leertaste, sie findet Apps und Befehle.
+befehl clear
+befehl notify Hallo vom Vortrag
+warte 2
+
+schritt Schlange
+text Ein Spiel als eigener Prozess: Die Schlange läuft im Scheduler mit, pausiert beim Verlassen des Fensters und
+text merkt sich die Bestenliste je Nutzer.
+notiz Die Schlange ist ein Prozess mit eigenem Schritt je Takt.
+notiz Verlässt man das Fenster, pausiert sie. Die Bestenliste steht in home/<name>/schlange.txt.
+klick dock schlange
+warte 0.8
+klick knopf schlange start
+warte 3
+klick schliessen schlange
+warte 0.4
+
+# ==== Teil Vicken: Scheduling, Kommunikation, Rechte der Systemaufrufe, Sperre und Hintergrund ====
+sprecher Vicken
+
+schritt Scheduling
+text Vier Strategien: FCFS, SJF, Round Robin mit Zeitscheibe und Prioritäten mit Alterung. schedtest lässt alle
+text dieselben Aufträge abarbeiten und vergleicht die Zeiten.
+notiz sched zeigt die aktuelle Strategie, sched rr wechselt sie.
+notiz schedtest: dieselben drei Aufträge mit allen Strategien, Warte- und Durchlaufzeiten im Vergleich.
+notiz Alterung: Wer lange wartet, steigt in der Priorität, damit niemand verhungert.
+befehl clear
+befehl sched
+befehl schedtest
+
+schritt Kommunikation zwischen Prozessen
+text Prozesse schicken sich Nachrichten in Postfächer, asynchron oder synchron mit Warten auf die Antwort. ipcdemo
+text zeigt Ping, Pong und einen Logger.
+notiz Jeder Prozess hat ein Postfach. Send legt ab, Receive holt ab.
+notiz Synchron wartet der Sender, bis die Nachricht abgeholt ist.
+notiz ipcdemo async: Ping und Pong schicken sich Nachrichten, der Logger schreibt mit.
+befehl clear
+befehl ipcdemo async
+warte 2
+
+schritt Rechte der Systemaufrufe
+text Manche Systemaufrufe gehen nur im Kernelmode. Ein Prozess im Usermode wird abgelehnt, mit Fehlercode und
+text Eintrag im Protokoll.
+notiz syscalls zeigt alle Aufrufe, die Spalte sagt, ob User oder nur Kernel.
+notiz Ein Aufruf aus dem Usermode, der Kernel braucht, wird abgelehnt und protokolliert.
+befehl clear
+befehl syscalls
+
+schritt Sperre und Hintergrund
+text Der Bildschirm lässt sich sperren, die Sitzung läuft dahinter weiter. Das Hintergrundbild wählt jeder Nutzer
+text selbst in den Einstellungen.
+notiz Sperren über das Menü, entsperren mit dem eigenen Passwort. Programme laufen weiter.
+notiz Drei Hintergründe: Abendrot, Nordlicht, Tiefsee. Gespeichert je Nutzer.
+klick dock einstellungen
+warte 2.5
+klick schliessen einstellungen
+befehl clear
+
+# ==== Neue Teile kommen vor das Danke ====
 # Jeder Teil fängt mit einem Kommentar und 'sprecher <Name>' an und räumt am Ende auf (Apps zu, gestartete Prozesse
 # beendet), damit der nächste auf einem sauberen Schreibtisch beginnt.
 
