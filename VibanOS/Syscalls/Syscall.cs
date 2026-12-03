@@ -1,16 +1,17 @@
 using System;
 using System.Collections.Generic;
+using VibanOS.Cli;
 using VibanOS.Core;
 using VibanOS.Platform;
 using VibanOS.Processes;
 
 namespace VibanOS.Syscalls
 {
-    /// <summary>Nummern der Systemaufrufe (VIB-11). Read und OpenFile sind reserviert, aber noch nicht umgesetzt.</summary>
+    /// <summary>Nummern der Systemaufrufe (VIB-11).</summary>
     public enum SyscallNumber
     {
         Write = 1, Read = 2, OpenFile = 3, Alloc = 4, Free = 5, GetTime = 6, Exit = 7,
-        Shutdown = 8, Reboot = 9, PortIn = 10, PortOut = 11
+        Shutdown = 8, Reboot = 9, PortIn = 10, PortOut = 11, Close = 12
     }
 
     public delegate object SyscallHandler(object[] args);
@@ -75,6 +76,10 @@ namespace VibanOS.Syscalls
             Entries.Clear();
             Register(SyscallNumber.Write, "write", "Text im Terminal ausgeben", false,
                 a => { OS.Shell.WriteLine((string)a[0]); return null; });
+            Register(SyscallNumber.Read, "read", "Inhalt einer geöffneten Datei lesen", false,
+                a => FileTable.Read((int)a[0]));
+            Register(SyscallNumber.OpenFile, "open", "Datei öffnen, liefert einen Dateideskriptor", false,
+                a => FileTable.Add((string)a[0], Syscall.CallerId));
             Register(SyscallNumber.Alloc, "alloc", "Eine Speicherseite anfordern", false,
                 a => OS.Memory.AllocatePage(Syscall.CallerId));
             Register(SyscallNumber.Free, "free", "Eine Speicherseite freigeben", false,
@@ -91,6 +96,8 @@ namespace VibanOS.Syscalls
                 a => Hardware.In((int)a[0]));
             Register(SyscallNumber.PortOut, "outb", "Ein Byte auf einen I/O-Port schreiben", true,
                 a => { Hardware.Out((int)a[0], (byte)(int)a[1]); return null; });
+            Register(SyscallNumber.Close, "close", "Geöffnete Datei schließen", false,
+                a => { FileTable.Close((int)a[0]); return null; });
         }
     }
 
@@ -119,6 +126,7 @@ namespace VibanOS.Syscalls
             if (entry == null)
             {
                 result.Error = SyscallResult.Unknown;
+                if (Trace) Record("pid " + CallerId + ": [" + (int)number + "] ? = " + result.Error);
             }
             else if (entry.KernelOnly && CallerMode != ProcessMode.Kernel)
             {
@@ -136,7 +144,7 @@ namespace VibanOS.Syscalls
                     result.Error = SyscallResult.Failed;
                     result.Value = e.Message;
                 }
-                if (Trace) Record("pid " + CallerId + ": " + entry.Name + " = " + result.Error);
+                if (Trace) Record("pid " + CallerId + ": [" + (int)entry.Number + "] " + entry.Name + " = " + result.Error);
             }
             return result;
         }
@@ -145,6 +153,8 @@ namespace VibanOS.Syscalls
         {
             if (Log.Count >= 200) Log.RemoveAt(0);
             Log.Add(line);
+            // Sofort im Terminal zeigen, damit man sieht, welcher Befehl welchen Aufruf auslöst.
+            if (Trace && OS.Shell != null) OS.Shell.WriteLine("[strace] " + line, LineStyle.Muted);
         }
     }
 }

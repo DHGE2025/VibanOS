@@ -9,6 +9,7 @@ using VibanOS.Cli.Commands;
 using VibanOS.Core;
 using VibanOS.Drivers;
 using VibanOS.FileSystem;
+using VibanOS.Games;
 using VibanOS.Graphics;
 using VibanOS.Gui;
 using VibanOS.Interrupts;
@@ -40,10 +41,22 @@ namespace VibanOS.Platform
         public static byte In(int port)
         {
             if (port == 0x511) return FwCfgFiles == null ? (byte)0xFF : fwCfgPos < fwCfgData.Length ? fwCfgData[fwCfgPos++] : (byte)0;
+            if (port == 0x61) return SpeakerControl;
             return 0x20; // COM1: Senderegister frei, nichts empfangen
         }
 
-        public static void Out(int port, byte value) { if (port == 0x3F8) SerialOut += (char)value; }
+        public static void Out(int port, byte value)
+        {
+            if (port == 0x3F8) SerialOut += (char)value;
+            else if (port == 0x61) SpeakerControl = value;
+            else if (port == 0x42) { SpeakerDivisor = (SpeakerDivisor >> 8) | (value << 8); }
+            else if (port == 0x43 && value == 0xB6) SpeakerDivisor = 0;
+        }
+
+        // PC-Speaker: Steuerport 0x61 (Bit 0 und 1 an: Ton) und der Teiler, wie er an PIT-Kanal 2 ging (erst unteres, dann oberes Byte).
+        public static byte SpeakerControl = 0x30;
+        public static int SpeakerDivisor;
+        public static bool SpeakerOn { get { return (SpeakerControl & 0x03) == 0x03; } }
 
         public static void Out16(int port, ushort value) { if (port == 0x510) FwCfgSelect(value); }
 
@@ -672,11 +685,68 @@ namespace VibanOS.Preview
                 "Usermode darf nicht herunterfahren");
             Check(Syscall.Invoke(SyscallNumber.GetTime).Error == SyscallResult.Ok, "Usermode darf die Zeit lesen");
             Syscall.ShellMode = ProcessMode.Kernel;
+            string syscallFile = Path.Combine(home, "syscall.txt");
+            File.WriteAllText(syscallFile, "über read");
+            SyscallResult openResult = Syscall.Invoke(SyscallNumber.OpenFile, syscallFile);
+            int fd = openResult.Value is int ? (int)openResult.Value : -1;
+            Check(openResult.Error == SyscallResult.Ok && fd == FileTable.First, "open liefert den ersten freien Dateideskriptor");
+            Check((string)Syscall.Invoke(SyscallNumber.Read, fd).Value == "über read", "read liest die geöffnete Datei");
+            Check(Syscall.Invoke(SyscallNumber.Close, fd).Error == SyscallResult.Ok && FileTable.Open.Count == 0, "close gibt den Deskriptor frei");
+            Check(Syscall.Invoke(SyscallNumber.Read, fd).Error == SyscallResult.Failed, "read auf einen geschlossenen Deskriptor schlägt fehl");
+            Check(Syscall.Invoke(SyscallNumber.OpenFile, Path.Combine(home, "gibtsnicht.txt")).Error == SyscallResult.Failed, "open meldet eine fehlende Datei");
+            Type("strace on\ncat /home/root/syscall.txt\n");
+            int traced = 0;
+            for (int i = 0; i < OS.Shell.Lines.Count; i++)
+                if (OS.Shell.Lines[i].Text.StartsWith("[strace]") && OS.Shell.Lines[i].Style == LineStyle.Muted) traced++;
+            Check(Last().Text == "über read" && traced >= 3 && Syscall.Log[Syscall.Log.Count - 1].EndsWith("close = 0"),
+                "strace on zeigt open, read und close von cat");
+            Type("strace off\ncat /home/root/syscall.txt\n");
+            Check(!Syscall.Trace && Last().Text == "über read" && !OS.Shell.Lines[OS.Shell.Lines.Count - 2].Text.StartsWith("[strace]"),
+                "strace off schaltet das Protokoll ab");
+            Type("syscall 6\n");
+            Check(Last().Text.StartsWith("= 0  Wert:"), "syscall löst einen Systemaufruf direkt aus");
+            Type("syscall 99\n");
+            Check(Last().Style == LineStyle.Error && Last().Text.Contains("Unbekannt"), "syscall meldet eine unbekannte Nummer");
+            Type("syscall 2 abc\n");
+            Check(Last().Style == LineStyle.Error && Last().Text.Contains("Falsche Argumente"), "syscall prüft die Argumente");
+            File.Delete(syscallFile);
 
             // Treiber und Interrupts (VIB-9, VIB-10, VIB-14)
             Platform.Hardware.SerialOut = ""; // die Initialisierung schreibt den Baudraten-Teiler auf denselben Port
             Type("send ping\n");
+            Check(Platform.Hardware.SerialOut == "ping*10\n", "send schreibt die Nachricht mit Prüfsumme auf COM1");
+            CheckSerial();
             Check(Platform.Hardware.SerialOut == "ping\n", "send schreibt die Nachricht auf COM1");
+            OS.Shell.Clear();
+            Type("drivers\n");
+            Check(Shown("com1") && Shown("speaker") && Shown("PC-Speaker über PIT-Kanal 2, still"), "drivers zeigt alle Treiber mit Status");
+            Type("driver stop com1\n");
+            Check(OS.Drivers.Find("com1").Status == DriverStatus.Stopped && Shown("com1 ist gestoppt."), "driver stop hält einen Treiber an");
+            Platform.Hardware.SerialOut = "";
+            Type("send x\n");
+            Check(Platform.Hardware.SerialOut == "" && Last().Style == LineStyle.Error, "Ein gestoppter Treiber sendet nichts");
+            Type("driver start com1\ndriver start nix\n");
+            Check(OS.Drivers.Find("com1").Status == DriverStatus.Running && Last().Style == LineStyle.Error, "driver start startet einen Treiber und kennt nur vorhandene");
+            Platform.Hardware.SerialOut = "";
+            Type("outb 0x3F8 65\ninb 0x61\n");
+            Check(Platform.Hardware.SerialOut == "A" && Shown("0x41 (65) auf Port 0x3f8 geschrieben.") && Last().Text == "Port 0x61: 0x30 (48)",
+                "outb und inb greifen direkt auf Ports zu");
+            Type("outb 0x10000 1\n");
+            Check(Last().Style == LineStyle.Error, "outb prüft den Port");
+            Syscall.ShellMode = ProcessMode.User;
+            Type("inb 0x61\n");
+            Check(Last().Style == LineStyle.Error && Last().Text.Contains("Kernelmode"), "inb geht nur im Kernelmode");
+            Syscall.ShellMode = ProcessMode.Kernel;
+            Type("beep 440 30\n");
+            Check(OS.Shell.Busy && Platform.Hardware.SpeakerOn && Platform.Hardware.SpeakerDivisor == 1193182 / 440, "beep schaltet den Ton mit dem passenden Teiler an");
+            Platform.Hardware.FireTimer(3);
+            OS.Tick();
+            Check(!OS.Shell.Busy && !Platform.Hardware.SpeakerOn, "Nach der Dauer ist der Ton aus");
+            Type("beep 440 5000\n");
+            Press(Key.Escape);
+            Check(!OS.Shell.Busy && !Platform.Hardware.SpeakerOn, "Escape bricht beep ab und schaltet den Ton aus");
+            Type("beep 5 100\n");
+            Check(Last().Style == LineStyle.Error && !Platform.Hardware.SpeakerOn, "beep prüft die Frequenz");
             Driver broken = new BrokenDriver();
             Check(!broken.Start() && broken.Status == DriverStatus.Stopped, "Ein Treiber ohne seine Hardware bleibt gestoppt");
             int interrupts = OS.Interrupts.Entries.Count;
@@ -2066,8 +2136,10 @@ namespace VibanOS.Preview
 
             SessionLockChecks(output);
             PhilosopherChecks(output);
+            SnakeChecks(output);
             PresentationChecks(output);
             NotificationChecks(output);
+            SpotlightChecks(output);
             Directory.SetCurrentDirectory(output);
             // Aufräumen kippt den bestandenen Test nicht: Unter Windows lässt sich ein Ordner nicht löschen, solange ein
             // anderes Programm (Virenscanner) darin noch eine Datei offen hält.
@@ -3740,6 +3812,69 @@ namespace VibanOS.Preview
             return false;
         }
 
+        // Senden und Empfangen über COM1 (VIB-10)
+        private static void CheckSerial()
+        {
+            SerialDriver serial = (SerialDriver)OS.Drivers.Find("com1");
+            OS.Shell.Clear();
+            Platform.Hardware.HostSends("Hal");
+            OS.Tick();
+            Check(serial.Messages.Count == 0, "Eine halbe Nachricht bleibt im Empfangspuffer");
+            Platform.Hardware.HostSends("lo Gast\r\nGrüße\n");
+            OS.Tick();
+            Check(serial.Messages.Count == 2, "Zwei Zeilen sind zwei Nachrichten, CR LF zählt einmal");
+            Type("receive\n");
+            Check(Shown("Hallo Gast") && Last().Text == "Grüße" && serial.Messages.Count == 0, "receive zeigt Nachrichten mit Umlauten und leert die Liste");
+            Type("receive\n");
+            Check(Last().Text == "Keine neuen Nachrichten.", "receive ohne Nachrichten");
+            Platform.Hardware.HostSends("ping*10\nping*11\n5 * 3\n");
+            OS.Tick();
+            Check(serial.Messages.Count == 2 && serial.Messages[0] == "ping" && serial.Messages[1] == "5 * 3" && serial.Dropped == 1,
+                "Die Prüfsumme wird geprüft und entfernt, eine falsche verwirft die Nachricht");
+            Type("receive\n");
+            Check(Last().Text.EndsWith("zu viele): 1") && serial.Dropped == 0, "receive nennt verworfene Nachrichten");
+
+            Platform.Hardware.HostSends(new string('x', 1024) + "\n" + new string('y', 1500) + "\nkurz\n");
+            OS.Tick();
+            Check(Platform.Hardware.SerialIn.Count > 0, "Ein Durchlauf liest nur begrenzt viele Bytes");
+            for (int i = 0; i < 20; i++) OS.Tick();
+            Check(serial.Messages.Count == 2 && serial.Messages[0].Length == 1024 && serial.Messages[1] == "kurz" && serial.Dropped == 1,
+                "1024 Bytes passen, eine längere Nachricht fällt ganz weg, die nächste kommt an");
+            for (int i = 0; i < 40; i++) Platform.Hardware.HostSends("n" + i + "\n");
+            for (int i = 0; i < 5; i++) OS.Tick();
+            Check(serial.Messages.Count == 32 && serial.Messages[31] == "n39" && serial.Dropped == 11, "Es bleiben höchstens 32 ungelesene Nachrichten, die neuesten");
+            Type("receive\n");
+
+            Platform.Hardware.HostSends("vorher\n");
+            OS.Tick();
+            Type("chat | wc\n");
+            OS.Tick();
+            Check(!OS.Shell.Asking && serial.Listener == null && serial.Messages.Count == 1, "chat geht nicht in einer Pipe und verliert dabei keine Nachricht");
+            Platform.Hardware.SerialOut = "";
+            Type("chat\n");
+            OS.Tick();
+            Check(OS.Shell.Asking && Last().Text == "Gegenstelle: vorher", "chat zeigt zuerst, was schon wartet");
+            Type("Grü");
+            Platform.Hardware.HostSends("Hallo\n");
+            OS.Tick();
+            Check(Last().Text == "Gegenstelle: Hallo", "chat zeigt Nachrichten auch beim Tippen");
+            Type("ße\n\n");
+            Check(Platform.Hardware.SerialOut.StartsWith("GrÃ¼Ã\u009Fe*") && Platform.Hardware.SerialOut.Split('\n').Length == 2 && OS.Shell.Asking,
+                "chat sendet die Zeile in UTF-8, leere Zeilen nicht, und fragt weiter");
+            Type("exit\n");
+            Check(!OS.Shell.Asking && Last().Text == "Chat beendet." && Platform.Hardware.SerialOut.Split('\n').Length == 2, "exit beendet den Chat und wird nicht gesendet");
+            Platform.Hardware.HostSends("danach\n");
+            OS.Tick();
+            Check(serial.Messages.Count == 1 && serial.Listener == null, "Nach dem Chat sammelt der Treiber wieder für receive");
+            serial.Stop();
+            Type("receive\n");
+            Check(Last().Style == LineStyle.Error, "receive meldet einen gestoppten Treiber");
+            Type("chat\n");
+            Check(Last().Style == LineStyle.Error && !OS.Shell.Asking, "chat startet nicht ohne Treiber");
+            serial.Start();
+            serial.Messages.Clear();
+        }
+
         private static ShellLine Last() { return OS.Shell.Lines[OS.Shell.Lines.Count - 1]; }
 
         /// <summary>
@@ -4169,6 +4304,154 @@ namespace VibanOS.Preview
             Check(OS.Processes.All.Count == pids - DiningTable.Seats - 1 && Seated(table) == 0, "Geht die App zu, enden auch die Philosophen");
         }
 
+        // Das Spiel Schlange (VIB-35): Fenster und Prozess, Regeln, Pause, Bestenliste je Nutzer auf der Platte.
+        private static void SnakeChecks(string output)
+        {
+            Settings.SaverMinutes = 0;
+            User user = OS.Users.Current;
+            string file = Vfs.Combine(user.HomeDirectory, HighScores.FileName);
+            desktop.Open(Icons.Snake);
+            SnakeWindow win = (SnakeWindow)desktop.Active;
+            SnakeGame game = win.Game;
+            OS.Shell.Execute("ps");
+            Check(win.Process == game && OS.Processes.Get(game.Id) == game && Shown("schlange"), "Schlange ist der Prozess ihres Fensters, ps zeigt sie");
+            Play(500);
+            Check(game.Phase == GameState.Ready && game.State == ProcessState.Blocked, "Vor dem Start blockiert sich der Prozess und kostet keine CPU");
+            Shot(output, "schlange-start");
+
+            // Ein Zug nach der Uhr, auch neben anderen Prozessen gleich schnell.
+            int head = game.Body[0];
+            game.Page = 0;
+            Press(Key.Right);
+            Play(1000);
+            int alone = game.Body[0] - head;
+            Check(alone >= 5 && alone <= 7, "Die Schlange zieht nach der Uhr, rund sechs Felder in der ersten Sekunde");
+            Press(Key.Escape);
+            Play(500);
+            Check(game.Phase == GameState.Paused && game.State == ProcessState.Blocked && game.Body[0] - head == alone, "Escape macht Pause");
+            List<Process> load = new List<Process>();
+            for (int i = 0; i < 6; i++) load.Add(OS.Processes.Start(new CounterProcess()));
+            head = game.Body[0];
+            Type(" ");
+            Play(1000);
+            Check(Math.Abs(game.Body[0] - head - alone) <= 1 && load[0].Steps > 5, "Neben sechs anderen Prozessen läuft sie gleich schnell, und die laufen weiter");
+            foreach (Process p in load) OS.Processes.Kill(p.Id);
+
+            // Fokus weg: Pause.
+            desktop.Open(Icons.Terminal);
+            Play(100);
+            Check(game.Phase == GameState.Paused, "Liegt ein anderes Fenster vorn, macht das Spiel Pause");
+            desktop.Open(Icons.Snake);
+            Play(100);
+            Type(" ");
+            Check(game.Phase == GameState.Running, "Die Leertaste setzt das Spiel fort");
+            Press(Key.F8);
+            Play(100);
+            Check(desktop.SessionLocked && game.Phase == GameState.Paused, "Beim Sperren macht das Spiel Pause");
+            Type("geheim\n");
+            Settle();
+            Check(!desktop.SessionLocked && desktop.Active == win, "Nach dem Entsperren liegt das Spiel noch vorn");
+
+            // Regeln, Zug für Zug ohne Uhr.
+            game.Reset();
+            game.Page = game.Body[0] + 1;
+            game.Move();
+            Check(game.Body.Count == SnakeGame.StartLength + 1 && game.Points == SnakeGame.PagePoints && game.Page >= 0 && !game.Body.Contains(game.Page),
+                "Eine Seite bringt Punkte und ein Feld Länge, die nächste liegt frei");
+            game.Turn(SnakeGame.Left);
+            game.Page = 0;
+            game.Move();
+            Check(game.Direction == SnakeGame.Right, "Umkehren geht nicht");
+            for (int i = 0; i < 4; i++)
+            {
+                game.Page = game.Body[0] + 1;
+                game.Move();
+            }
+            Check(game.Pages == SnakeGame.PagesPerFree && game.Free >= 0 && game.FreeLeft == SnakeGame.FreeMoves, "Nach fünf Seiten erscheint ein free");
+            game.Page = 0;
+            game.Free = game.Body[0] + 1;
+            int length = game.Body.Count;
+            game.Move();
+            Check(game.Body.Count == length - SnakeGame.FreeLength && game.Free < 0 && game.Points == 5 * SnakeGame.PagePoints + SnakeGame.FreePoints,
+                "Das free bringt Punkte und verkürzt die Schlange");
+            game.Free = 1;
+            game.FreeLeft = 2;
+            game.Turn(SnakeGame.Down);
+            game.Move();
+            Check(game.Free == 1, "Ein free bleibt seine Züge lang liegen");
+            game.Move();
+            Check(game.Free < 0, "Danach verschwindet es");
+
+            // Dem eigenen Schwanzende darf sie folgen, in den Körper nicht.
+            int[] circle = { SnakeGame.Down, SnakeGame.Left, SnakeGame.Up, SnakeGame.Right };
+            game.Reset();
+            game.Page = 0;
+            for (int i = 0; i < 8; i++) { game.Turn(circle[i % 4]); game.Move(); }
+            Check(game.Phase == GameState.Running && game.Body.Count == SnakeGame.StartLength, "Mit Länge vier kann sie im Kreis ihrem Schwanzende folgen");
+            game.Reset();
+            game.Page = game.Body[0] + 1;
+            game.Move();
+            game.Page = 0;
+            for (int i = 0; i < 3; i++) { game.Turn(circle[i]); game.Move(); }
+            Check(game.Phase == GameState.Over && game.Reason.StartsWith("Stapelüberlauf") && game.Body.Count == 5, "Im eigenen Körper ist das Spiel zu Ende");
+            Settle();
+            Check(win.Scores.Count == 1 && File.ReadAllText(file) == "10;" + HighScores.Today() + "\n",
+                "Das Ergebnis steht in der Bestenliste und in der Datei im Home-Ordner");
+            Settle();
+            Check(win.Scores.Count == 1, "Ein Spiel zählt nur einmal");
+            Press(Key.Right);
+            Check(game.Phase == GameState.Over, "Nach dem Ende startet eine Pfeiltaste nicht sofort neu");
+
+            // Gegen die Wand, vom Prozess selbst gezogen, mit Bild vom Spiel und vom Ende.
+            ClickTarget(win, SnakeWindow.StartButton);
+            Check(game.Phase == GameState.Running && game.Points == 0, "Der Knopf startet ein neues Spiel");
+            for (int i = 0; i < 9; i++)
+            {
+                game.Page = game.Body[0] + 1;
+                game.Move();
+            }
+            game.Page = 6 * SnakeGame.Columns + 8;
+            game.Free = 14 * SnakeGame.Columns + 5;
+            game.FreeLeft = SnakeGame.FreeMoves;
+            game.Turn(SnakeGame.Down);
+            for (int i = 0; i < 3; i++) game.Move();
+            game.Turn(SnakeGame.Left);
+            for (int i = 0; i < 3; i++) game.Move();
+            Shot(output, "schlange");
+            Play(6000);
+            Check(game.Phase == GameState.Over && game.Reason.StartsWith("Speicherschutz") && win.Scores.Count == 2 && win.Scores[0].Points == 90,
+                "An der Wand ist das Spiel zu Ende, das bessere Ergebnis steht oben");
+            Shot(output, "schlange-ende");
+
+            // Beendet, neu geöffnet, kaputte Datei.
+            OS.Shell.Execute("kill " + game.Id);
+            Settle();
+            Check(!(desktop.Active is SnakeWindow) && OS.Processes.Get(game.Id) == null, "kill beendet das Spiel und schließt das Fenster");
+            desktop.Open(Icons.Snake);
+            win = (SnakeWindow)desktop.Active;
+            Check(win.Scores.Count == 2 && win.Scores[0].Points == 90, "Die Bestenliste kommt beim nächsten Öffnen von der Platte");
+            File.WriteAllText(file, "quatsch\n-5;01.01.2026\n30;01.01.2026\n;;\n99999999999;01.01.2026\n50;01.01.2026\n30;02.01.2026\n1;01.01.2026\n2;01.01.2026\n3;01.01.2026\n");
+            List<Score> read = HighScores.Load(user);
+            Check(read.Count == HighScores.Count && read[0].Points == 50 && read[1].Date == "01.01.2026" && read[2].Date == "02.01.2026" && read[4].Points == 2,
+                "Aus einer kaputten Datei zählt nur, was ein Ergebnis ist, höchstens fünf, das beste zuerst");
+            Check(HighScores.Add(read, 1, "03.01.2026") == -1 && HighScores.Add(read, 40, "03.01.2026") == 1 && read.Count == HighScores.Count,
+                "Ein neues Ergebnis verdrängt das schlechteste");
+
+            // Ein anderer Nutzer bekommt sein eigenes Spiel und seine eigene Liste.
+            Type(" ");
+            Check(win.Game.Phase == GameState.Running && OS.Users.Find("anna") != null, "Das Spiel läuft, anna gibt es");
+            File.Delete(Vfs.Combine(OS.Users.Find("anna").HomeDirectory, HighScores.FileName));
+            OS.Users.Current = OS.Users.Find("anna");
+            Settle();
+            Check(win.Scores.Count == 0 && win.Game.Phase == GameState.Ready, "Nach einem Nutzerwechsel beginnt das Spiel von vorn, mit der Bestenliste des neuen Nutzers");
+            OS.Users.Current = user;
+            Settle();
+            Click(ControlX(win, Window.CloseButton), win.Y + T.Size.TitleBar / 2);
+            Settle();
+            Check(OS.Processes.Get(win.Game.Id) == null, "Geht das Fenster zu, endet das Spiel");
+            File.Delete(file);
+        }
+
         // Vorführung mit Autopilot (VIB-40): Ablauf lesen, Fehler melden, Leertaste und Escape, der ganze eingebaute Ablauf.
         private static void PresentationChecks(string output)
         {
@@ -4299,6 +4582,25 @@ namespace VibanOS.Preview
         {
             NotificationCenter notices = desktop.Notices;
             notify = true;
+        // Die Suche (VIB-33): Rechner, Treffer, Tasten, Maus, Rechte.
+        private static void SpotlightChecks(string output)
+        {
+            string[] sums =
+            {
+                "12*7", "84", "2+3*4", "14", "(2 + 3) * 4", "20", "-3*-2", "6", "0,1+0.2", "0,3", "10/4", "2,5", "1/3", "0,33333333", "2/3", "0,66666667",
+                "1/3*3", "1", "5-8", "-3", "0-1/1000000000", "0", "1999999999/2000000000", "1", "8-3-2", "3",
+                "12", null, "-5", null, "12*", null, "1/0", null, "(1+2", null, "1+2)", null, "a+b", null, "1..2+1", null, ",+1", null, "", null,
+                "999999999999999*999999999999999", null, "1234567890123456+1", null,
+            };
+            for (int i = 0; i < sums.Length; i += 2)
+                Check(Calculator.Evaluate(sums[i]) == sums[i + 1], "Rechner: " + sums[i] + " ergibt " + (sums[i + 1] ?? "nichts") + ", nicht " + Calculator.Evaluate(sums[i]));
+
+            Spotlight search = desktop.Spotlight;
+            string home = OS.Users.Current.HomeDirectory;
+            Directory.CreateDirectory(Vfs.Combine(home, "reise"));
+            string list = Vfs.Combine(Vfs.Combine(home, "reise"), "packliste.txt");
+            File.WriteAllText(list, "Zahnbürste");
+            OS.Shell.Clear();
             for (int i = 0; i < Icons.Count; i++)
             {
                 desktop.Open(i);
@@ -4447,6 +4749,124 @@ namespace VibanOS.Preview
             for (int y = T.Size.MenuBar + T.Space.S; y < 2 * T.Size.DockIcon; y++)
                 for (int x = screen.Width - T.Size.Notification; x < screen.Width; x++) sum = sum * 31 + screen.Pixels[y * screen.Width + x];
             return sum;
+                Check(desktop.Active.Title == Icons.Title(i), "Die Suche nennt die App wie ihr Fenster: " + Icons.Title(i));
+                Click(ControlX(desktop.Active, Window.CloseButton), desktop.Active.Y + T.Size.TitleBar / 2);
+                Settle();
+            }
+
+            Press(Key.Spotlight);
+            Check(search.IsOpen && search.Indexing, "Strg+Leertaste öffnet die Suche");
+            Type("term\n");
+            Settle();
+            Check(!search.IsOpen && desktop.Active is TerminalWindow, "term und Eingabe öffnet das Terminal, auch bevor der Index fertig ist");
+            Press(Key.Spotlight);
+            Press(Key.Spotlight);
+            Check(!search.IsOpen, "Dasselbe Kürzel schließt sie wieder");
+
+            Press(Key.Spotlight);
+            for (int i = 0; search.Indexing && i < 100; i++) Draw();
+            Type("ckliste");
+            Draw();
+            Check(search.Hits.Count == 1 && search.Hits[0].Value == list, "Eine Datei aus einem Unterordner ist da, auch mitten im Namen");
+            Type("\n");
+            Settle();
+            Settle();
+            Check(desktop.Active is EditorWindow && ((EditorWindow)desktop.Active).Content == "Zahnbürste", "Eingabe öffnet die Datei im Texteditor");
+            Press(Key.Spotlight);
+            for (int i = 0; search.Indexing && i < 100; i++) Draw();
+            File.Delete(list);
+            Type("packl\n");
+            Check(search.IsOpen && search.Message == "Datei nicht gefunden: packliste.txt", "Der Index entsteht nur beim Öffnen, eine inzwischen gelöschte Datei meldet die Suche");
+            Draw();
+            Press(Key.Escape);
+            Draw();
+            Check(!search.IsOpen, "Escape schließt die Suche");
+            Click(ControlX(desktop.Active, Window.CloseButton), desktop.Active.Y + T.Size.TitleBar / 2);
+            Settle();
+            Directory.Delete(Vfs.Combine(home, "reise"));
+
+            Press(Key.Spotlight);
+            Type("12*7");
+            Check(search.Hits.Count == 1 && search.Hits[0].Kind == HitKind.Result && search.Hits[0].Title == "84", "12*7 zeigt sofort 84");
+            Type("\n+1");
+            Check(search.Query == "84+1" && search.Hits[0].Title == "85", "Eingabe übernimmt das Ergebnis zum Weiterrechnen");
+            for (int i = 0; i < 4; i++) Press(Key.Backspace);
+            Platform.Hardware.ShutdownCalled = false;
+            Type("shu\n");
+            Check(search.IsOpen && search.Query == "shutdown" && !Platform.Hardware.ShutdownCalled, "Ein angefangener Befehl wird ergänzt, nicht ausgeführt");
+            Press(Key.Escape);
+            Press(Key.Spotlight);
+            Type("echo aus der Suche\n");
+            Check(!search.IsOpen && desktop.Active is TerminalWindow && Last().Text == "aus der Suche", "Ein ganzer Befehl läuft im Terminal");
+            Type("passwd\n");
+            Press(Key.Spotlight);
+            Type("whoami\n");
+            Check(search.IsOpen && search.Message != "" && OS.Shell.Asking, "Wartet das Terminal auf eine Antwort, geht kein Befehl als Antwort hinein");
+            Draw();
+            Press(Key.Escape);
+            Type("\n\n");
+            Check(!OS.Shell.Asking, "Die Rückfrage ist vorbei");
+
+            Press(Key.Spotlight);
+            for (int i = 0; search.Indexing && i < 100; i++) Draw();
+            Type("te");
+            Check(search.Hits.Count > 2 && search.Hits[0].Title == "Terminal" && search.Hits[1].Title == "Texteditor", "Apps stehen vorn");
+            desktop.OnMouse(200, 640, false);
+            Shot(output, "spotlight");
+            Press(Key.Up);
+            Press(Key.Down);
+            bool second = search.Selected == 1;
+            for (int i = 0; i < 20; i++) Press(Key.Down);
+            Check(second && search.Selected == search.Hits.Count - 1, "Die Pfeiltasten wählen und bleiben an beiden Enden stehen");
+            int[] row = search.CenterOf(1);
+            Click(row[0], row[1]);
+            Settle();
+            Check(!search.IsOpen && desktop.Active is EditorWindow, "Ein Klick öffnet einen Treffer");
+            Click(ControlX(desktop.Active, Window.CloseButton), desktop.Active.Y + T.Size.TitleBar / 2);
+            Settle();
+            Press(Key.Spotlight);
+            int opened = OS.Processes.All.Count;
+            Click(DockIconX(Icons.Files), T.Size.ScreenHeight - T.Size.DockIcon);
+            Check(!search.IsOpen && OS.Processes.All.Count == opened, "Ein Klick daneben schließt die Suche und trifft nichts darunter");
+            Press(Key.Spotlight);
+            Type("gibtesnicht");
+            Draw();
+            Check(search.Hits.Count == 0, "Ohne Treffer bleibt die Liste leer");
+            Press(Key.F8);
+            Check(desktop.SessionLocked && !search.IsOpen, "Sperren schließt die Suche");
+            Press(Key.Spotlight);
+            Check(!search.IsOpen, "Auf dem Sperrbildschirm öffnet sie sich nicht");
+            Type("geheim\n");
+            Check(!desktop.SessionLocked, "Entsperrt");
+
+            // Was der Nutzer nicht lesen darf, findet er auch nicht: hier Dateien von root im Home-Ordner von nora.
+            OS.Users.Add("nora", "norapw", UserManager.UserGroup);
+            string nora = OS.Users.Find("nora").HomeDirectory;
+            OS.Shell.Execute("write " + nora + "/fund-offen.txt x");
+            OS.Shell.Execute("write " + nora + "/fund-zu.txt x");
+            OS.Shell.Execute("chmod 600 " + nora + "/fund-zu.txt");
+            OS.Shell.Execute("mkdir " + nora + "/privat");
+            OS.Shell.Execute("write " + nora + "/privat/fund-tief.txt x");
+            OS.Shell.Execute("chmod 700 " + nora + "/privat");
+            Press(Key.Spotlight);
+            Draw();
+            As("nora", "norapw");
+            Draw();
+            Check(!search.IsOpen, "Wechselt der Nutzer, geht die Suche zu");
+            Press(Key.Spotlight);
+            for (int i = 0; search.Indexing && i < 100; i++) Draw();
+            Type("fund");
+            Check(search.Hits.Count == 1 && search.Hits[0].Title == "fund-offen.txt", "Dateien ohne Leserecht und in geschlossenen Ordnern fehlen in der Suche");
+            Press(Key.Escape);
+            As(UserManager.Root, "geheim");
+            Press(Key.Spotlight);
+            Type("logout");
+            row = search.CenterOf(0);
+            Click(row[0], row[1]);
+            Draw();
+            Check(OS.Users.Current == null && Platform.Hardware.GermanKeyboard && !search.IsOpen, "Abmelden über die Suche, auch per Klick");
+            Press(Key.Spotlight);
+            Check(!search.IsOpen, "Auf dem Anmeldebildschirm öffnet sie sich nicht");
         }
 
         private static int Heading(Surface s, string text, int x, int y)

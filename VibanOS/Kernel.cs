@@ -120,7 +120,7 @@ namespace VibanOS
             {
                 OS.Interrupts.Raise(InterruptManager.Keyboard);
                 Gui.Key translated = Translate(key);
-                desktop.OnKey(translated, translated == Gui.Key.Save ? '\0' : key.KeyChar);
+                desktop.OnKey(translated, translated == Gui.Key.Save || translated == Gui.Key.Spotlight ? '\0' : key.KeyChar);
             }
             desktop.OnMouse(MouseManager.X, MouseManager.Y, MouseManager.LeftButton);
             // Die Einstellungen haben die Auflösung umgeschaltet: Der Canvas hat jetzt einen neuen, anders großen Puffer.
@@ -178,6 +178,9 @@ namespace VibanOS
             // Strg+S sichert im Editor (VIB-29). Nur dieses Kürzel: AltGr meldet sich womöglich auch als Strg, und AltGr+S
             // ergibt auf der deutschen Belegung kein Zeichen, das verloren ginge.
             if (key == Sys.Input.Key.S && ((e.Modifiers & ConsoleModifiers.Control) != 0 || KeyboardManager.ControlPressed)) return Gui.Key.Save;
+            // Strg+Leertaste öffnet die Suche (VIB-33). Mit Alt nicht: AltGr meldet sich als Strg und Alt zusammen, und nach
+            // einem | hält man es beim Leerzeichen leicht noch gedrückt.
+            if (key == Sys.Input.Key.Spacebar && (e.Modifiers & (ConsoleModifiers.Control | ConsoleModifiers.Alt)) == ConsoleModifiers.Control) return Gui.Key.Spotlight;
             switch (key)
             {
                 case Sys.Input.Key.Enter: return Gui.Key.Enter;

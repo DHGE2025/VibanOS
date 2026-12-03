@@ -1,8 +1,10 @@
+using System;
 using VibanOS.Core;
 using VibanOS.Drivers;
 using VibanOS.Interrupts;
 using VibanOS.Processes;
 using VibanOS.Syscalls;
+using VibanOS.Users;
 
 namespace VibanOS.Cli.Commands
 {
@@ -37,6 +39,72 @@ namespace VibanOS.Cli.Commands
         }
     }
 
+    public class ReceiveCommand : Command
+    {
+        public override string Name { get { return "receive"; } }
+        public override string Description { get { return "Über COM1 empfangene Nachrichten anzeigen"; } }
+
+        public override void Execute(string[] args, Shell shell)
+        {
+            SerialDriver serial = OS.Drivers.Find("com1") as SerialDriver;
+            if (serial == null || serial.Status != DriverStatus.Running) { shell.Error("Der Treiber com1 läuft nicht."); return; }
+            if (serial.Messages.Count == 0) shell.WriteLine("Keine neuen Nachrichten.", LineStyle.Muted);
+            for (int i = 0; i < serial.Messages.Count; i++) shell.WriteLine(serial.Messages[i]);
+            serial.Messages.Clear();
+            if (serial.Dropped > 0)
+                shell.WriteLine("Verworfen (falsche Prüfsumme, zu lang oder zu viele): " + serial.Dropped, LineStyle.Muted);
+            serial.Dropped = 0;
+        }
+    }
+
+    /// <summary>
+    /// Chat mit der Gegenstelle an COM1. Jede Zeile ist die Antwort auf eine Rückfrage, die sich bis 'exit' wiederholt.
+    /// Was ankommt, zeigt der Listener des Treibers sofort, auch während man tippt.
+    /// </summary>
+    public class ChatCommand : Command
+    {
+        private const string Question = "chat> ";
+
+        public override string Name { get { return "chat"; } }
+        public override string Description { get { return "Chat mit der Gegenstelle an COM1, 'exit' beendet"; } }
+
+        public override void Execute(string[] args, Shell shell)
+        {
+            SerialDriver serial = OS.Drivers.Find("com1") as SerialDriver;
+            if (serial == null || serial.Status != DriverStatus.Running) { shell.Error("Der Treiber com1 läuft nicht."); return; }
+            shell.WriteLine("Chat über COM1. 'exit' beendet ihn.", LineStyle.Muted);
+            User user = OS.Users.Current;
+            // Ist die Rückfrage weg (etwa in einer Pipe abgelehnt) oder der Nutzer gewechselt, bleibt die Nachricht für receive.
+            serial.Listener = message =>
+            {
+                if (!shell.Asking || shell.Prompt != Question || OS.Users.Current != user) return false;
+                shell.WriteLine("Gegenstelle: " + message);
+                return true;
+            };
+            Next(shell, serial, user);
+        }
+
+        private static void Next(Shell shell, SerialDriver serial, User user)
+        {
+            shell.Ask(Question, false, text =>
+            {
+                if (text.Trim() == "exit" || OS.Users.Current != user)
+                {
+                    serial.Listener = null;
+                    shell.WriteLine("Chat beendet.", LineStyle.Muted);
+                    return;
+                }
+                if (text.Trim() != "" && !serial.SendMessage(text))
+                {
+                    serial.Listener = null;
+                    shell.Error("Senden fehlgeschlagen, Chat beendet: Der Treiber com1 läuft nicht oder die Leitung ist belegt.");
+                    return;
+                }
+                Next(shell, serial, user);
+            });
+        }
+    }
+
     public class SyscallsCommand : Command
     {
         public override string Name { get { return "syscalls"; } }
@@ -51,6 +119,88 @@ namespace VibanOS.Cli.Commands
                 shell.WriteLine(Text.Pad(((int)e.Number).ToString(), 4) + Text.Pad(e.Name, 10)
                     + Text.Pad(e.KernelOnly ? "Kernel" : "User", 8) + e.Description);
             }
+        }
+    }
+
+    /// <summary>strace on|off: Protokoll der Systemaufrufe ein- und ausschalten (VIB-11).</summary>
+    public class StraceCommand : Command
+    {
+        public override string Name { get { return "strace"; } }
+        public override string Usage { get { return "strace [on|off]"; } }
+        public override string Description { get { return "Systemaufrufe beim Ausführen mitprotokollieren"; } }
+
+        public override void Execute(string[] args, Shell shell)
+        {
+            if (args.Length == 1 && args[0] == "on")
+            {
+                Syscall.Trace = true;
+                shell.WriteLine("strace an: Jeder Systemaufruf erscheint als [strace]-Zeile.");
+            }
+            else if (args.Length == 1 && args[0] == "off")
+            {
+                Syscall.Trace = false;
+                shell.WriteLine("strace aus.");
+            }
+            else if (args.Length == 0)
+            {
+                shell.WriteLine("strace ist " + (Syscall.Trace ? "an" : "aus") + ". Letzte Einträge:", LineStyle.Muted);
+                int from = Syscall.Log.Count > 10 ? Syscall.Log.Count - 10 : 0;
+                for (int i = from; i < Syscall.Log.Count; i++) shell.WriteLine(Syscall.Log[i]);
+                if (Syscall.Log.Count == 0) shell.WriteLine("(leer)", LineStyle.Muted);
+            }
+            else shell.Error("Aufruf: " + Usage);
+        }
+    }
+
+    /// <summary>syscall &lt;nr&gt; [args]: einen Systemaufruf direkt auslösen, zum Testen (VIB-11).</summary>
+    public class SyscallCommand : Command
+    {
+        public override string Name { get { return "syscall"; } }
+        public override string Usage { get { return "syscall <nr> [args]"; } }
+        public override string Description { get { return "Einen Systemaufruf direkt auslösen (zum Testen)"; } }
+
+        public override void Execute(string[] args, Shell shell)
+        {
+            int number;
+            if (args.Length == 0 || !int.TryParse(args[0], out number)) { shell.Error("Aufruf: " + Usage); return; }
+            // Zahlen gehen als int an den Handler, alles andere als Text.
+            object[] values = new object[args.Length - 1];
+            for (int i = 1; i < args.Length; i++)
+            {
+                int n;
+                if (int.TryParse(args[i], out n)) values[i - 1] = n;
+                else values[i - 1] = args[i];
+            }
+            if (SyscallTable.Find((SyscallNumber)number) != null && !Fits((SyscallNumber)number, values))
+            {
+                shell.Error("Falsche Argumente für Systemaufruf " + number + ". Siehe 'syscalls'.");
+                return;
+            }
+            SyscallResult r = Syscall.Invoke((SyscallNumber)number, values);
+            if (r.Error != SyscallResult.Ok) { shell.Error("= " + r.Error + "  " + r.Message); return; }
+            shell.WriteLine("= 0" + (r.Value != null ? "  Wert: " + Show(r.Value) : ""));
+        }
+
+        // Ein falscher Typ würde im Handler als Ausnahme enden. Hier gibt es eine verständliche Meldung.
+        private static bool Fits(SyscallNumber number, object[] values)
+        {
+            if (number == SyscallNumber.Write || number == SyscallNumber.OpenFile)
+                return values.Length >= 1 && values[0] is string;
+            if (number == SyscallNumber.Read || number == SyscallNumber.Close || number == SyscallNumber.Free || number == SyscallNumber.PortIn)
+                return values.Length >= 1 && values[0] is int;
+            if (number == SyscallNumber.PortOut)
+                return values.Length >= 2 && values[0] is int && values[1] is int;
+            return true;
+        }
+
+        private static string Show(object value)
+        {
+            if (value is DateTime)
+            {
+                DateTime t = (DateTime)value;
+                return Text.Date(t) + " " + t.Year + ", " + Text.Time(t) + ":" + Text.Two(t.Second);
+            }
+            return value.ToString();
         }
     }
 

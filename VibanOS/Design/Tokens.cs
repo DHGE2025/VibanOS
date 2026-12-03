@@ -138,6 +138,8 @@ namespace VibanOS.Design
             public const int Plate = 30;        // Teller vor jedem Platz
             public const int Fork = 26;         // Länge einer Gabel, breit ist sie Space.XS
             public const int Caption = 880;     // Erklärung der Vorführung: so breit höchstens
+            public const int Spotlight = 600;   // Tafel der Suche: so breit höchstens
+            public const int SearchField = 56;  // Höhe ihres Suchfelds
         }
 
         /// <summary>Schatten: Unschärfe, Versatz nach unten, Deckkraft (0–255).</summary>

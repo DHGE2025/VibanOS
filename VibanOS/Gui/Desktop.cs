@@ -123,6 +123,7 @@ namespace VibanOS.Gui
         private readonly NotificationCenter notices = new NotificationCenter(); // Mitteilungen (VIB-34)
         private int clockX; // ab hier steht in der Menüleiste die Uhr, ein Klick öffnet die Mitteilungszentrale
         private bool systemMenu;
+        private readonly Spotlight spotlight; // die Suche (VIB-33), liegt offen über allem
         private const string LockLabel = "Bildschirm sperren";
         private const string LockShortcut = "F8";
         private const int MenuLogoSize = T.Size.MenuBar - 3 * T.Space.XS;
@@ -137,6 +138,8 @@ namespace VibanOS.Gui
 
         /// <summary>Die Mitteilungen. Der Selbsttest fragt darüber, was gerade zu sehen ist.</summary>
         internal NotificationCenter Notices { get { return notices; } }
+        /// <summary>Die Suche. Der Selbsttest fragt darüber nach ihren Treffern.</summary>
+        internal Spotlight Spotlight { get { return spotlight; } }
 
         /// <summary>Der Anmeldebildschirm. Der Selbsttest fragt darüber, ob die Nutzerwahl offen ist.</summary>
         public LoginScreen Login { get { return login; } }
@@ -179,6 +182,7 @@ namespace VibanOS.Gui
         /// <summary>So lange hat Frame bisher vermessen und gezeichnet, in Einheiten von Stopwatch. Der Kernel schreibt das ins Protokoll.</summary>
         public long Measured, Painted;
         private bool mouseDown;
+        private Window lastFront; // hatte beim letzten Bild die Tastatur
         private Window dragging;
         private int dragX, dragY;
         private Window resizing;   // wird gerade an einem Rand gezogen
@@ -210,6 +214,7 @@ namespace VibanOS.Gui
         {
             login.Clock = () => Clock(); // auch eine später eingesetzte Uhr (Selbsttest) gilt für die Anmeldung
             lockScreen.Clock = () => Clock();
+            spotlight = new Spotlight(this);
             wallpaper = new Surface(width, height);
             scene = new Surface(width, height);
             PaintWallpaper();
@@ -379,6 +384,13 @@ namespace VibanOS.Gui
             if (Locked) login.OnKey(key, c);
             else if (key == Key.Escape && notices.IsOpen) { notices.Close(); return; }
             else if (key == Key.F8) { LockSession(false); return; }
+            else if (key == Key.Spotlight)
+            {
+                if (spotlight.IsOpen) spotlight.Close();
+                else OpenSpotlight();
+                return;
+            }
+            else if (spotlight.IsOpen) spotlight.OnKey(key, c);
             else if (systemMenu)
             {
                 if (key == Key.Escape) { systemMenu = false; OS.Changed = true; }
@@ -394,16 +406,29 @@ namespace VibanOS.Gui
             OS.Changed = true;
         }
 
-        private void LockSession(bool saver)
+        private void OpenSpotlight()
         {
             systemMenu = false;
-            screenSaver = saver;
-            lockScreen.SetSessionUser(OS.Users.Current);
-            Settings.SetLockKeyboard(true);
-            // Zug und Einrasten enden an der aktuellen Lage des Fensters.
+            EndDrag();
+            spotlight.Open();
+        }
+
+        // Zug und Einrasten enden an der aktuellen Lage des Fensters.
+        private void EndDrag()
+        {
             dragging = resizing = snapPartner = null;
             snapEdges = 0;
             shape = ArrowShape;
+        }
+
+        private void LockSession(bool saver)
+        {
+            systemMenu = false;
+            spotlight.Close();
+            screenSaver = saver;
+            lockScreen.SetSessionUser(OS.Users.Current);
+            Settings.SetLockKeyboard(true);
+            EndDrag();
             Redraw();
         }
 
@@ -450,6 +475,19 @@ namespace VibanOS.Gui
             }
 
             if (SessionLocked) return;
+            if (spotlight.IsOpen)
+            {
+                if (pressed)
+                {
+                    // Wie bei einer Taste: Ein angeklickter Befehl kann abmelden oder den Nutzer wechseln.
+                    VibanOS.Users.User was = OS.Users.Current;
+                    spotlight.OnClick(x, y);
+                    if (was != OS.Users.Current) Settings.Load(OS.Users.Current);
+                    OS.Changed = true;
+                }
+                shape = ArrowShape;
+                return;
+            }
 
             // Erst an die Stelle der Maus, dann loslassen: Bewegung und Loslassen können im selben Durchlauf ankommen,
             // das Fenster bliebe sonst einen Schritt hinter der Maus zurück.
@@ -666,14 +704,15 @@ namespace VibanOS.Gui
             else if (icon == Icons.Activity) { w = new ActivityWindow(); name = "aktivität"; }
             else if (icon == Icons.Settings) { w = new SettingsWindow(); name = "optionen"; } // ps zeigt Namen bis 10 Zeichen
             else if (icon == Icons.Philosophers) { w = new PhilosophersWindow(); name = "philo"; }
+            else if (icon == Icons.Snake) { w = new SnakeWindow(); name = "schlange"; }
             else { w = new AboutWindow(); name = "info"; }
             // Jede offene App ist ein Prozess, sonst fehlt sie in ps und in der Aktivitätsanzeige.
-            w.Process = OS.Processes.Start(new AppProcess(name));
+            w.Process = OS.Processes.Start(w.CreateProcess(name));
             // Neue Fenster leicht versetzt, damit sie sich nicht genau überdecken. Das Terminal steht vorn,
             // Dateien (ganz links im Dock) bekommt den letzten Platz. Der Editor kam später dazu (VIB-29): Er steht links
             // oben vor allen, damit die übrigen ihre Plätze behalten und er nicht genau über Dateien aufgeht.
-            // Philosophen kam noch später (VIB-41) und steht wie das Terminal in der Mitte, es ist groß.
-            int slot = icon == Icons.Files ? 4 : icon == Icons.Editor ? -1 : icon == Icons.Philosophers ? 0
+            // Philosophen (VIB-41) und Schlange (VIB-35) kamen noch später und stehen wie das Terminal in der Mitte, sie sind groß.
+            int slot = icon == Icons.Files ? 4 : icon == Icons.Editor ? -1 : icon == Icons.Philosophers || icon == Icons.Snake ? 0
                 : icon > Icons.Editor ? icon - Icons.Terminal - 1 : icon - Icons.Terminal;
             w.X = (scene.Width - w.Width) / 2 + (slot - 1) * T.Space.XXL * 3;
             w.Y = T.Size.MenuBar + T.Space.XL + slot * T.Space.XXL;
@@ -853,7 +892,13 @@ namespace VibanOS.Gui
                 if (transitions[i].Done(ms)) transitions.RemoveAt(i);
                 OS.Changed = true;
             }
+            if (spotlight.Tick(ms)) OS.Changed = true;
             // Fenster, die sich öfter als einmal je Sekunde ändern (Philosophen).
+            // Wer die Tastatur verloren hat, erfährt es (Schlange macht Pause).
+            Window inFront = Locked || SessionLocked || systemMenu ? null : Active;
+            if (inFront != lastFront && lastFront != null) lastFront.Deactivated();
+            lastFront = inFront;
+            // Fenster, die sich öfter als einmal je Sekunde ändern (Philosophen, Schlange).
             for (int i = 0; !Locked && !SessionLocked && i < windows.Count; i++)
                 if (windows[i].Tick(ms)) OS.Changed = true;
 
@@ -953,6 +998,7 @@ namespace VibanOS.Gui
                 if (!transitions[i].Incoming) transitions[i].Draw(scene, ms);
             notices.Draw(scene, AreaBottom);
             if (systemMenu) DrawSystemMenu();
+            spotlight.Draw(scene);
             if (pilot != null)
             {
                 pilot.DrawPanel(scene, (scene.Width - PanelWidth) / 2, PanelY, PanelWidth);
@@ -964,6 +1010,7 @@ namespace VibanOS.Gui
         {
             notices.Close();
             systemMenu = false;
+            spotlight.Close();
             pilot = p;
             Relayout(true);
         }
