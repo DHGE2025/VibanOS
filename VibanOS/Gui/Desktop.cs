@@ -1017,6 +1017,7 @@ namespace VibanOS.Gui
 
         private void EndPilot()
         {
+            Autopilot.TellEnd();
             pilot = null;
             Relayout(true);
         }

@@ -22,7 +22,7 @@ namespace VibanOS.Gui
         // Titel der Apps, wie die Suche (Spotlight) sie zeigt und findet. Dieselbe Reihenfolge, gleich dem Titel des Fensters.
         private static readonly string[] Titles =
         {
-            "Dateien", "Terminal", "Texteditor", "Aktivitätsanzeige", "Systemeinstellungen", "Über VibanOS", "Philosophen",
+            "Dateien", "Terminal", "Texteditor", "Aktivitätsanzeige", "Systemeinstellungen", "Über VibanOS", "Philosophen", "Schlange",
         };
 
         public static string Name(int icon) { return Names[icon]; }

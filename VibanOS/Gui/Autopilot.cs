@@ -1,16 +1,22 @@
 using System;
 using System.Collections.Generic;
+using System.Text;
 using VibanOS.Cli.Commands;
 using VibanOS.Core;
 using VibanOS.Graphics;
+using VibanOS.Platform;
 using T = VibanOS.Design.Tokens;
 
 namespace VibanOS.Gui
 {
-    /// <summary>Ein Schritt der Vorführung: Überschrift, Erklärung und was der Autopilot dabei tut.</summary>
+    /// <summary>
+    /// Ein Schritt der Vorführung: Überschrift, Erklärung und was der Autopilot dabei tut. Wer ihn vorträgt und die
+    /// Stichpunkte dazu sieht nur die Vortragsansicht der Werkstatt, nicht der Bildschirm von VibanOS.
+    /// </summary>
     public class Slide
     {
-        public string Title = "", Text = "";
+        public string Title = "", Text = "", Speaker = "";
+        public readonly List<string> Notes = new List<string>();
         public readonly List<Move> Moves = new List<Move>();
     }
 
@@ -67,6 +73,7 @@ namespace VibanOS.Gui
         private bool begun;
         private long rippleAt = long.MinValue / 2;
         private int rippleX, rippleY;
+        private int told = -1;      // der zuletzt gemeldete Schritt, siehe Tell
 
         private static Autopilot requested;
 
@@ -89,6 +96,7 @@ namespace VibanOS.Gui
         /// Liest einen Ablauf, eine Anweisung je Zeile, # leitet einen Kommentar ein:
         /// schritt Überschrift · text Erklärung (mehrere Zeilen werden verbunden) · zeige Ziel · klick Ziel ·
         /// ziehe Ziel nach Ziel · tippe Text · befehl Text (tippt ins Terminal und drückt Eingabe) · taste Name · warte Sekunden.
+        /// Für die Vortragsansicht: sprecher Name (gilt ab dem nächsten Schritt) · notiz Stichpunkt (je Zeile einer).
         /// Ziele: dock App, titel App, schliessen App, minimieren App, zoomen App, ecke App (unten rechts, zum Größerziehen),
         /// knopf App Name, rand links|rechts|oben|unten, mitte.
         /// null mit error, wenn eine Zeile nicht passt.
@@ -98,6 +106,7 @@ namespace VibanOS.Gui
             error = null;
             Autopilot pilot = new Autopilot();
             Slide slide = null;
+            string speaker = "";
             string[] lines = text.Replace("\r", "").Split('\n');
             for (int n = 0; n < lines.Length; n++)
             {
@@ -111,13 +120,24 @@ namespace VibanOS.Gui
                 {
                     slide = new Slide();
                     slide.Title = rest;
+                    slide.Speaker = speaker;
                     pilot.Slides.Add(slide);
+                    continue;
+                }
+                if (word == "sprecher")
+                {
+                    speaker = rest;
                     continue;
                 }
                 if (slide == null) { error = where + "Zuerst kommt 'schritt <Überschrift>'."; return null; }
                 if (word == "text")
                 {
                     slide.Text = slide.Text == "" ? rest : slide.Text + " " + rest;
+                    continue;
+                }
+                if (word == "notiz")
+                {
+                    if (rest != "") slide.Notes.Add(rest);
                     continue;
                 }
                 Move m = new Move();
@@ -231,6 +251,7 @@ namespace VibanOS.Gui
         internal bool Run(Desktop d, long ms)
         {
             now = ms;
+            if (told != Index) Tell();
             if (!begun)
             {
                 begun = true;
@@ -480,42 +501,108 @@ namespace VibanOS.Gui
             return Surface.WithAlpha(color, (int)(color >> 24) * fade / 255);
         }
 
+        // ---- Vortragsansicht ----
+
+        /// <summary>So beginnt jede Zeile, mit der VibanOS einen Schritt über die serielle Schnittstelle meldet.</summary>
+        public const string Tag = "[Vortrag] ";
+
+        // Meldet den Schritt, der gerade beginnt, als eine Zeile JSON über die serielle Schnittstelle. Die Werkstatt liest sie
+        // aus der Ausgabe von QEMU und zeigt daraus auf dem zweiten Bildschirm Sprecher und Stichpunkte (docs/vorfuehrung.md).
+        private void Tell()
+        {
+            told = Index;
+            Slide s = Slides[Index];
+            StringBuilder b = new StringBuilder(Tag);
+            b.Append("{\"schritt\":" + (Index + 1) + ",\"von\":" + Slides.Count);
+            Field(b, "titel", s.Title);
+            Field(b, "sprecher", s.Speaker);
+            Field(b, "text", s.Text);
+            b.Append(",\"notizen\":[");
+            for (int i = 0; i < s.Notes.Count; i++)
+            {
+                if (i > 0) b.Append(',');
+                Json(b, s.Notes[i]);
+            }
+            b.Append(']');
+            if (Index + 1 < Slides.Count)
+            {
+                Field(b, "weiter", Slides[Index + 1].Title);
+                Field(b, "weiterSprecher", Slides[Index + 1].Speaker);
+            }
+            b.Append("}\n");
+            Hardware.Log(b.ToString());
+        }
+
+        /// <summary>Die Vorführung ist vorbei, die Vortragsansicht zeigt das.</summary>
+        internal static void TellEnd() { Hardware.Log(Tag + "{\"ende\":true}\n"); }
+
+        private static void Field(StringBuilder b, string name, string value)
+        {
+            b.Append(",\"" + name + "\":");
+            Json(b, value);
+        }
+
+        // Ein Text als JSON-Zeichenkette, nur mit ASCII: Die serielle Schnittstelle überträgt Bytes, Umlaute kämen sonst
+        // je nach Weg verstümmelt an.
+        internal static void Json(StringBuilder b, string text)
+        {
+            b.Append('"');
+            foreach (char c in text)
+            {
+                if (c == '"' || c == '\\') b.Append('\\').Append(c);
+                else if (c < ' ' || c > '~') b.Append("\\u" + Text.Hex(c, 4));
+                else b.Append(c);
+            }
+            b.Append('"');
+        }
+
         // ---- Der eingebaute Ablauf ----
 
         /// <summary>
         /// Die Vorführung für den Vortrag. Sie setzt eine eingerichtete Platte voraus und läuft als root am besten (Rechte,
-        /// Prozesse anderer). 'vorfuehrung 15' beginnt bei den Philosophen. Der Ablauf ist offen: Die Teile der anderen
-        /// kommen ans Ende, jeder Teil räumt hinter sich auf.
+        /// Prozesse anderer). 'vorfuehrung 15' beginnt bei den Philosophen, 'vorfuehrung 20' bei Niclas, 'vorfuehrung 26'
+        /// bei Basti. Die Teile von Vicken und Finn kommen vor das Danke, jeder Teil räumt hinter sich auf.
         /// </summary>
         public const string Show =
 @"# Vorführung von VibanOS (VIB-40). Start mit 'vorfuehrung', Leertaste: weiter, Escape: Ende.
 # Eine Datei vorfuehrung.txt im aktuellen Ordner geht vor. Aufbau steht in docs/vorfuehrung.md.
-# Der Ablauf ist noch offen: Die Teile der anderen kommen unten dazu, siehe Ende.
+# sprecher und notiz sieht nur die Vortragsansicht der Werkstatt (auf dem Mac), nicht der Beamer.
+# Teile: Antonio, Niclas, Basti. Die Teile von Vicken und Finn kommen vor dem Danke dazu, siehe Ende.
 
 # ==== Teil Antonio: Grundlage, Oberfläche, Dateien, Prozesse, Interrupts, Netzwerk, Deadlocks ====
+sprecher Antonio
 
 # -- Grundlage --
 
 schritt Willkommen bei VibanOS
 text Ein eigenes Betriebssystem in C#, gebaut auf COSMOS 3.0 und übersetzt mit NativeAOT. Es startet in QEMU über den
 text Bootloader Limine. Diese Vorführung bedient es selbst, mit der Leertaste geht es weiter.
+notiz Kurz vorstellen: Wir sind fünf, jeder zeigt seinen Teil selbst.
+notiz Alles läuft live in QEMU, nichts ist ein Video. Der Autopilot bedient Maus und Tastatur wie ein Mensch.
+notiz Leertaste oder Eingabe: weiter. Escape beendet die Vorführung.
 
 schritt Grundlage auf COSMOS 3
 text COSMOS liefert Start, Treiber und Speicher, alles darüber ist VibanOS. Nur zwei Dateien sprechen mit COSMOS:
 text Kernel.cs und Hardware.cs. Der Rest ist normales C#.
-klick dock info
-warte 2.5
-klick schliessen info
+notiz COSMOS 3.0: C# wird mit NativeAOT direkt zu Maschinencode, ohne das alte IL2CPU.
+notiz Nur Kernel.cs und Hardware.cs kennen COSMOS. Alles andere ist normales C# und läuft auch ohne VM.
+notiz Gerade offen: das Fenster Über VibanOS.
 
 schritt Selbsttest und Werkstatt
 text Weil der Rest normales C# ist, prüft ein Selbsttest mit über 700 Prüfungen VibanOS auf jedem Rechner, ganz ohne VM.
 text Die Werkstatt holt, baut und startet jeden Branch mit einem Klick.
+notiz Selbsttest (tools/Preview): startet VibanOS ohne VM, die Hardware ist durch Attrappen ersetzt.
+notiz Er tippt Befehle, klickt Fenster und macht Bildschirmfotos. Jeder Pull Request muss ihn bestehen.
+notiz Werkstatt: lokale Web-App, holt jeden Branch, baut ihn und startet ihn in QEMU. Auch diese Vortragsansicht kommt aus ihr.
 
 # -- Oberfläche --
 
 schritt Schreibtisch und Fenster
 text Fenster, Dock und Menüleiste zeichnet VibanOS selbst, nach einem Designsheet im Stil von macOS. Öffnen, Minimieren
 text ins Dock und Zoomen sind animiert, jedes Bild rechnet aus der Uhr, wie weit die Bewegung ist.
+notiz Alles selbst gezeichnet: Fenster, Dock, Menüleiste, Schrift. Farben und Abstände kommen aus einem Designsheet.
+notiz Gerade: Aktivitätsanzeige öffnen, ins Dock minimieren, zurückholen, zoomen.
+notiz Animationen rechnen aus der Uhr: Ein langsames Bild lässt die Bewegung nicht nachhinken.
 klick dock aktivitaet
 warte 0.8
 klick minimieren aktivitaet
@@ -530,6 +617,8 @@ warte 0.6
 schritt Fenster andocken
 text Ein Fenster am Bildschirmrand dockt an und füllt die Hälfte. So stehen Terminal und Aktivitätsanzeige ab jetzt
 text nebeneinander.
+notiz Fenster an den linken oder rechten Rand ziehen: Es füllt die Hälfte des Bildschirms.
+notiz Ab jetzt links das Terminal, rechts die Aktivitätsanzeige.
 ziehe titel aktivitaet nach rand rechts
 warte 0.4
 ziehe titel terminal nach rand links
@@ -538,6 +627,8 @@ warte 0.4
 schritt Bildschirm und Einstellungen
 text Die Auflösung lässt sich zur Laufzeit ändern, auf Retina-Bildschirmen zeichnet VibanOS doppelt so fein. Neu
 text gezeichnet wird nur, was sich ändert: 71 statt 5 Bilder je Sekunde.
+notiz Auflösung zur Laufzeit wählbar. Auf Retina zeichnet VibanOS in doppelter Auflösung, die Schrift bleibt scharf.
+notiz Neuzeichnen in Teilen: nur die Stellen, die sich geändert haben. In QEMU auf dem Mac 71 statt 5 Bilder je Sekunde.
 klick dock einstellungen
 warte 2.5
 klick schliessen einstellungen
@@ -546,6 +637,8 @@ klick schliessen einstellungen
 
 schritt App Dateien
 text Die App Dateien zeigt die FAT-Festplatte mit Ordnern und Spalten. Im Terminal kommen cp, mv, pwd und df dazu.
+notiz Die Platte ist FAT, den Treiber bringt COSMOS mit. Die App Dateien zeigt sie in Spalten wie der Finder.
+notiz pwd zeigt den aktuellen Ordner, df den belegten und freien Platz.
 befehl clear
 befehl pwd
 befehl df
@@ -556,6 +649,9 @@ klick schliessen dateien
 schritt Dateirechte wie Unix
 text FAT kennt keine Rechte, deshalb führt VibanOS sie in einer eigenen Datei und prüft jeden Zugriff an einer Stelle,
 text im Terminal wie in der App Dateien. Besitzer, Gruppe und drei Ziffern wie unter Linux.
+notiz FAT hat keine Rechte: Besitzer, Gruppe und Modus stehen in einer eigenen Datei von VibanOS.
+notiz Eine Stelle prüft jeden Zugriff, für das Terminal und die App Dateien gleich.
+notiz 640 heißt: Besitzer liest und schreibt, die Gruppe liest, alle anderen nichts.
 befehl clear
 befehl write notiz.txt Hallo aus VibanOS
 befehl chmod 640 notiz.txt
@@ -564,6 +660,9 @@ befehl ls -l
 schritt Pipes und Umleitung
 text Pipes und Umleitungen verbinden Befehle wie unter Linux. Kein Befehl musste dafür umgebaut werden: Die Shell
 text schneidet die Ausgabe mit und reicht sie als Eingabe weiter.
+notiz help | wc zählt die Zeilen der Hilfe, help | grep filtert sie.
+notiz > schreibt die Ausgabe in eine Datei, < liest die Eingabe aus einer Datei.
+notiz Kein Befehl kennt Pipes: Die Shell fängt die Ausgabe ab und gibt sie dem nächsten als Eingabe.
 befehl clear
 befehl help | wc
 befehl help | grep Rechte
@@ -575,6 +674,8 @@ befehl grep notiz < liste.txt
 schritt Prozesse mit eigenem Stack
 text Jeder Prozess läuft in einem eigenen Kontext mit eigenem Stack. Auch offene Apps sind Prozesse, die
 text Aktivitätsanzeige rechts zählt alle mit.
+notiz start counter und start clock starten zwei Prozesse. $! ist die Nummer des zuletzt gestarteten.
+notiz ps zeigt alle Prozesse, auch die offenen Apps. Rechts zählt die Aktivitätsanzeige mit.
 befehl clear
 befehl start counter
 befehl zaehler=$!
@@ -585,6 +686,9 @@ befehl ps
 schritt Kontextwechsel
 text Ein blockierter Prozess bekommt keine CPU, bis er geweckt wird. Wer die CPU abgibt, bleibt mitten im Programm
 text stehen: context zeigt seinen Stack und die gesicherten Register.
+notiz block nimmt den Zähler aus dem Scheduler, ps zeigt ihn als blockiert. unblock weckt ihn wieder.
+notiz Echter Kontextwechsel: Jeder Prozess läuft auf einem eigenen Thread mit eigenem Stack, immer nur einer zur Zeit.
+notiz context zeigt, wo der Prozess stehen geblieben ist: Stack und gesicherte Register.
 befehl clear
 befehl block $zaehler
 befehl ps | grep counter
@@ -596,6 +700,9 @@ befehl context $zaehler
 schritt Timer-Interrupt
 text Alle 10 ms kommt ein echter Timer-Interrupt. Verschluckt QEMU welche, zählt VibanOS sie an der CPU-Uhr nach.
 text Darauf bauen sleep, uptime und die Zeitscheiben.
+notiz interrupts zeigt, wie oft jeder Interrupt kam. Der Timer kommt alle 10 ms.
+notiz QEMU verschluckt auf dem Mac Ticks. VibanOS misst an der CPU-Uhr nach und holt sie nach.
+notiz sleep 1 wartet eine Sekunde, ohne die CPU festzuhalten. uptime zählt seit dem Start.
 befehl clear
 befehl interrupts
 befehl sleep 1
@@ -604,6 +711,8 @@ befehl uptime
 schritt Signale
 text Signale halten Prozesse an, setzen sie fort oder beenden sie. kill schickt TERM: Der Prozess endet, gibt alle
 text Sperren frei, und sein Stack geht an den nächsten Prozess.
+notiz STOP hält die Uhr an, CONT setzt sie fort, kill schickt TERM und beendet sie.
+notiz Beim Ende gibt der Prozess alle Sperren frei, sein Stack wird für den nächsten wiederverwendet.
 befehl clear
 befehl signal $uhr STOP
 befehl ps | grep clock
@@ -614,24 +723,217 @@ befehl kill $zaehler
 schritt Netzwerk
 text Die Netzwerkkarte und das Protokoll bis ICMP bringt COSMOS mit. VibanOS gibt ihr eine feste Adresse und fragt
 text QEMU mit ping.
+notiz Karte und Protokolle bis ICMP kommen von COSMOS. VibanOS stellt die Adresse ein und schickt die Pings.
+notiz Im Netz von QEMU ist VibanOS 10.0.2.15, der Rechner dahinter ist 10.0.2.2.
 befehl clear
 befehl ifconfig
 befehl ping 10.0.2.2
 
 # -- Deadlocks: die speisenden Philosophen --
 
+schritt Die speisenden Philosophen
+text Fünf Philosophen, fünf Gabeln. Jeder Philosoph ist ein Prozess, jede Gabel ein Betriebsmittel. Essen darf nur,
+text wer beide Gabeln neben sich hat. Grün isst, gelb wartet, grau denkt.
+notiz Klassisches Problem von Dijkstra zu Deadlocks.
+notiz Jeder Philosoph ist ein echter Prozess, jede Gabel ein Betriebsmittel in der Sperrverwaltung von VibanOS.
+notiz Grün isst, gelb wartet auf eine Gabel, grau denkt.
+klick dock philosophen
+warte 3
+
+schritt Deadlock
+text Jetzt greifen alle zugleich zu ihrer linken Gabel. Jeder hält eine und wartet auf die seines Nachbarn. VibanOS
+text findet den Zyklus im Wartet-auf-Graphen.
+notiz Alle nehmen zugleich die linke Gabel und warten auf die rechte: Keiner kommt weiter.
+notiz Alle vier Bedingungen nach Coffman gelten: exklusiv, halten und warten, kein Entzug, zyklisches Warten.
+notiz VibanOS findet den Kreis im Wartet-auf-Graphen und zeichnet ihn gepunktet.
+klick knopf philosophen deadlock
+warte 3
+
+schritt Auflösen
+text VibanOS beendet einen Prozess aus dem Zyklus und gibt seine Gabeln frei. Die anderen essen weiter.
+notiz Erkennen und Auflösen: Ein Prozess aus dem Kreis wird beendet, seine Gabeln werden frei.
+notiz Die anderen essen weiter, der Kreis ist weg.
+klick knopf philosophen aufloesen
+warte 3
+
+schritt Banker-Algorithmus
+text Mit dem Banker-Algorithmus gibt es eine Gabel nur, wenn danach noch jeder fertig werden kann. Der Deadlock entsteht
+text gar nicht erst, einer wartet etwas länger.
+notiz Vermeiden statt Auflösen: Vor jeder Vergabe prüft VibanOS, ob danach noch jeder fertig werden kann.
+notiz Wenn nicht, wartet der Prozess. Derselbe Knopf Deadlock erzeugt jetzt keinen Kreis mehr.
+klick knopf philosophen banker
+warte 0.6
+klick knopf philosophen deadlock
+warte 4
+
+schritt Zusammenfassung
+text Grundlage, Oberfläche, Dateien und Rechte, Pipes, Kontextwechsel, Timer-Interrupt, Netzwerk und Deadlocks.
+text Zum Schluss räumt VibanOS auf: der Tisch, der Banker-Algorithmus und die Dateien vom Anfang.
+notiz Ein Satz je Teil, dann Übergabe an Niclas: Fenstergröße, Dateien, Skripte und Nutzer.
+klick knopf philosophen banker
+warte 0.4
+klick schliessen philosophen
+warte 0.6
+befehl clear
+befehl rm notiz.txt
+befehl rm liste.txt
+befehl clear
+
+# ==== Teil Niclas: Fenstergröße, Dateien, Skripte, Nutzer ====
+sprecher Niclas
+
+schritt Fenstergröße
+text Jedes Fenster lässt sich an Rändern und Ecken größer und kleiner ziehen, dort wird der Zeiger zum Doppelpfeil.
+text Der grüne Knopf vergrößert es ganz, ein zweiter Klick holt die alte Größe zurück.
+notiz An einem Rand oder einer Ecke ziehen: Der Zeiger wird zum Doppelpfeil, das Fenster wächst oder schrumpft.
+notiz Grüner Knopf: ganz groß. Zweiter Klick: die alte Größe kommt zurück.
+klick dock dateien
+warte 0.6
+ziehe ecke dateien nach mitte
+warte 0.6
+klick zoomen dateien
+warte 0.8
+klick zoomen dateien
+warte 0.6
+klick schliessen dateien
+
+schritt Ordner kopieren und löschen
+text cp -r kopiert einen Ordner samt Inhalt, rm -r löscht ihn nach einer Rückfrage. Beides arbeitet in kleinen Schritten,
+text damit die Oberfläche bedienbar bleibt, und Escape bricht ab.
+notiz cp -r kopiert einen Ordner mit allem darin, rm -r löscht ihn erst nach einer Rückfrage.
+notiz Beides läuft in kleinen Schritten, die Oberfläche bleibt dabei bedienbar. Escape bricht ab.
+notiz cp -r projekt projekt/innen zeigt: Ein Ordner lässt sich nicht in sich selbst kopieren.
+befehl clear
+befehl mkdir projekt
+befehl write projekt/notiz.txt Hallo
+befehl cp -r projekt sicherung
+befehl ls sicherung
+befehl cp -r projekt projekt/innen
+befehl rm -r sicherung
+befehl ja
+befehl rm -r projekt
+befehl ja
+
+schritt Umbenennen und Löschen in Dateien
+text Die App Dateien benennt um und löscht, mit denselben Prüfungen wie mv und rm im Terminal. Vor dem Löschen
+text fragt sie nach, denn einen Papierkorb gibt es nicht.
+notiz Zeile wählen, Umbenennen, Name ändern, Eingabe. Dieselben Prüfungen wie mv im Terminal.
+notiz Löschen fragt vorher nach, denn einen Papierkorb gibt es nicht.
+befehl clear
+befehl write notiz.txt Hallo aus VibanOS
+klick dock dateien
+warte 0.6
+klick knopf dateien notiz.txt
+warte 0.4
+klick knopf dateien umbenennen
+warte 0.3
+taste hoch
+tippe alt-
+warte 0.3
+taste enter
+warte 0.6
+klick knopf dateien loeschen
+warte 0.8
+taste enter
+warte 0.6
+klick schliessen dateien
+
+schritt Skripte
+text sh führt eine Textdatei Zeile für Zeile aus, mit Variablen, if, for und sleep, ohne das System anzuhalten.
+text Eine autostart.sh im eigenen Ordner läuft bei jeder Anmeldung.
+notiz Das Skript runde.sh entsteht mit echo und Umleitung, dann führt sh es aus: eine for-Schleife über drei Wörter.
+notiz Das Skript läuft neben der Oberfläche, das System hält dabei nicht an.
+notiz Danach kommt eine Zeile unsinn dazu: sh meldet den unbekannten Befehl.
+notiz Eine autostart.sh im eigenen Ordner läuft bei jeder Anmeldung.
+befehl clear
+befehl echo ""for x in eins zwei drei"" > runde.sh
+befehl echo ""echo Runde \$x"" >> runde.sh
+befehl echo done >> runde.sh
+befehl cat runde.sh
+befehl sh runde.sh
+befehl echo unsinn >> runde.sh
+befehl sh runde.sh
+
+schritt Nutzer und Gruppen
+text Mehrere Nutzer mit Passwort als Hash mit Salt. Rechte hängen an Gruppen, Administratoren brauchen wie unter Linux sudo.
+text Am Anmeldebildschirm wählt man seinen Nutzer per Klick auf das Bild oder legt sich selbst an.
+notiz Passwörter stehen nur als Hash mit Salt auf der Platte, nie im Klartext.
+notiz Rechte hängen an Gruppen. Wer in admin ist, braucht trotzdem sudo, wie unter Linux.
+notiz Falls jemand fragt: Der Hash ist FNV-1a mit 4096 Runden, nicht kryptografisch sicher. COSMOS hat keine Kryptobibliothek.
+befehl clear
+befehl whoami
+befehl users
+befehl groups
+befehl perms
+
+schritt Nutzer anlegen und löschen
+text Neue Nutzer kommen in die Gruppe users und haben keine Systemrechte. Auch in admin gelten sie erst mit sudo.
+text root lässt sich nicht löschen, vor dem Löschen eines Nutzers fragt VibanOS nach, sein Ordner bleibt.
+notiz useradd gast fragt nach dem Passwort. Der neue Nutzer ist in users und hat keine Systemrechte.
+notiz usermod -aG admin gast nimmt ihn in admin auf, die Rechte gelten aber erst mit sudo.
+notiz userdel root wird abgelehnt. userdel gast fragt nach, sein Ordner bleibt. Dann Übergabe an Basti.
+befehl clear
+befehl useradd gast
+befehl geheim123
+befehl perms gast
+befehl usermod -aG admin gast
+befehl perms gast
+befehl userdel root
+befehl userdel gast
+befehl ja
+befehl users
+
+# ==== Teil Basti: Texteditor, Speicher, automatische Prüfung ====
+sprecher Basti
+
+schritt Texteditor
+text Eine App zum Schreiben, öffnet per Doppelklick in Dateien oder mit edit im Terminal. Sichern mit Strg+S oder dem
+text Knopf, die Rechte prüft der Editor erst beim Sichern.
+notiz edit vortrag.txt öffnet den Texteditor, in der App Dateien geht es per Doppelklick.
+notiz Sichern mit Strg+S oder dem Knopf. Die Rechte prüft der Editor erst beim Sichern.
+notiz Danach zeigt cat den Inhalt, rm räumt die Datei wieder weg.
+befehl clear
+befehl edit vortrag.txt
+warte 1
+tippe Hallo aus dem Texteditor von VibanOS.
+warte 0.6
+klick knopf editor sichern
+warte 0.6
+klick schliessen editor
+befehl cat vortrag.txt
+befehl rm vortrag.txt
+
+schritt Speicher
+text Ein simuliertes RAM von 1 MB in 256 Rahmen mit Seitentabellen. Eine Adresse wird in Schritten übersetzt, eine Seite,
+text die der Prozess nicht hat, löst einen Page Fault aus.
+notiz Simuliertes RAM: 1 MB in 256 Rahmen zu je 4 KB, jeder Prozess hat eine eigene Seitentabelle.
+notiz Ein Zähler als Prozess, alloc gibt ihm 2 Seiten.
+notiz translate übersetzt eine Adresse: Seite, Versatz, Rahmen. 20000 liegt in keiner seiner Seiten: Page Fault.
+befehl clear
+befehl start counter
+befehl p=$!
+befehl alloc $p 2
+befehl translate $p 0x1010
+befehl translate $p 20000
+
 schritt Seitentabelle und Freigeben
 text pagetable zeigt, welche Seite in welchem Rahmen liegt. free gibt eine Seite zurück, sie bleibt als nicht vorhanden
 text stehen, damit sich die Adressen der anderen Seiten nicht verschieben.
+notiz pagetable: welche Seite in welchem Rahmen liegt.
+notiz free gibt Seite 0 zurück. Sie bleibt als nicht vorhanden stehen, die anderen Adressen bleiben gleich.
+notiz frames zeigt, welche Rahmen belegt sind.
 befehl clear
-befehl pagetable $zaehler
-befehl free $zaehler 0
-befehl pagetable $zaehler
+befehl pagetable $p
+befehl free $p 0
+befehl pagetable $p
 befehl frames
 
 schritt Blöcke variabler Größe
 text Neben festen Seiten gibt es Blöcke beliebiger Größe in einem eigenen Bereich von 32 KB. Wir füllen ihn mit fünf
 text Blöcken und geben zwei davon wieder frei.
+notiz Ein eigener Bereich von 32 KB für Blöcke beliebiger Größe: malloc und mfree.
+notiz Fünf Blöcke mit 8, 4, 8, 4 und 8 KB, dann werden die beiden 4-KB-Blöcke frei.
+notiz memmap zeigt die Belegung als Karte.
 befehl clear
 befehl strategy first
 befehl malloc 8K
@@ -651,6 +953,8 @@ befehl memmap
 schritt Externe Fragmentierung
 text 8 KB sind frei, aber in zwei Lücken zu 4 KB. Ein Block von 6 KB passt nicht, obwohl genug frei ist. Das ist
 text externe Fragmentierung, malloc sagt es selbst.
+notiz 8 KB sind frei, aber verteilt auf zwei Lücken zu 4 KB.
+notiz malloc 6K scheitert und sagt, warum. fragstat misst, wie zerstückelt der Bereich ist.
 befehl clear
 befehl memmap
 befehl malloc 6K
@@ -659,6 +963,8 @@ befehl fragstat
 schritt Kompaktieren
 text compact schiebt die belegten Blöcke samt Inhalt zusammen. Aus zwei kleinen Lücken wird eine große, jetzt passt
 text der Block.
+notiz compact schiebt alle belegten Blöcke samt Inhalt nach vorn.
+notiz Aus zwei Lücken zu 4 KB wird eine zu 8 KB, jetzt klappt malloc 6K.
 befehl clear
 befehl compact
 befehl malloc 6K
@@ -668,6 +974,9 @@ befehl memmap
 schritt First, Best und Worst Fit
 text fragtest lässt alle drei Strategien dieselbe Folge von Anfragen abarbeiten. Hier gewinnt Best Fit, aber keine
 text Strategie ist immer die beste. Danach geben wir alle Blöcke wieder frei.
+notiz First Fit nimmt die erste passende Lücke, Best Fit die kleinste, Worst Fit die größte.
+notiz fragtest spielt dieselbe Folge mit allen drei durch. Hier gewinnt Best Fit, aber nicht immer.
+notiz Danach sind alle Blöcke wieder frei.
 befehl clear
 befehl fragtest
 befehl mfree $a
@@ -678,52 +987,40 @@ befehl mfree $f
 schritt Speicherschutz
 text Jede Seite hat Rechte wie bei Unix. Jeder Zugriff wird vorher geprüft: fremder Speicher und Schreiben auf eine
 text schreibgeschützte Seite werden abgelehnt, der Prozess endet.
+notiz Jede Seite hat eigene Rechte: lesen, schreiben, ausführen.
+notiz memdemo versucht zwei verbotene Zugriffe: fremden Speicher und Schreiben auf eine schreibgeschützte Seite.
+notiz Beide werden abgelehnt, der Prozess endet.
 befehl clear
 befehl memdemo
 
 schritt Protokoll der Verstöße
 text memlog listet jeden abgelehnten Zugriff. Gemeinsamer Speicher heißt: zwei Seitentabellen zeigen auf denselben
 text Rahmen, jede mit eigenen Rechten.
+notiz memlog listet jeden abgelehnten Zugriff.
+notiz Gemeinsamer Speicher: Zwei Seitentabellen zeigen auf denselben Rahmen, jede mit eigenen Rechten.
 befehl clear
 befehl memlog
 
-schritt Die speisenden Philosophen
-text Fünf Philosophen, fünf Gabeln. Jeder Philosoph ist ein Prozess, jede Gabel ein Betriebsmittel. Essen darf nur,
-text wer beide Gabeln neben sich hat. Grün isst, gelb wartet, grau denkt.
-klick dock philosophen
-warte 3
-
-schritt Deadlock
-text Jetzt greifen alle zugleich zu ihrer linken Gabel. Jeder hält eine und wartet auf die seines Nachbarn. VibanOS
-text findet den Zyklus im Wartet-auf-Graphen.
-klick knopf philosophen deadlock
-warte 3
-
-schritt Auflösen
-text VibanOS beendet einen Prozess aus dem Zyklus und gibt seine Gabeln frei. Die anderen essen weiter.
-klick knopf philosophen aufloesen
-warte 3
-
-schritt Banker-Algorithmus
-text Mit dem Banker-Algorithmus gibt es eine Gabel nur, wenn danach noch jeder fertig werden kann. Der Deadlock entsteht
-text gar nicht erst, einer wartet etwas länger.
-klick knopf philosophen banker
-warte 0.6
-klick knopf philosophen deadlock
-warte 4
-
-schritt Zusammenfassung
-text Grundlage, Oberfläche, Dateien und Rechte, Pipes, Kontextwechsel, Timer-Interrupt, Netzwerk und Deadlocks.
-text Der Tisch wird abgeräumt, der Banker-Algorithmus ist wieder aus.
-klick knopf philosophen banker
-warte 0.4
-klick schliessen philosophen
-warte 0.6
+schritt Automatische Prüfung
+text Jeder Pull Request bekommt automatisch einen grünen oder roten Haken: der Selbsttest ohne VM und der echte
+text COSMOS-Bau. Rot heißt: nicht mergen.
+notiz GitHub Actions prüft jeden Pull Request: den Selbsttest ohne VM und den echten Bau mit COSMOS.
+notiz Rot heißt: nicht mergen.
 befehl clear
+befehl kill $p
 
-# ==== Offen: Hier kommen die Teile von Basti, Niclas, Vicken und Finn dazu ====
-# Jeder Teil fängt mit einem Kommentar wie oben an und räumt am Ende auf (Apps zu, gestartete Prozesse beendet), damit
-# der nächste auf einem sauberen Schreibtisch beginnt.
+# ==== Offen: Hier kommen die Teile von Vicken und Finn dazu ====
+# Jeder Teil fängt mit einem Kommentar und 'sprecher <Name>' an und räumt am Ende auf (Apps zu, gestartete Prozesse
+# beendet), damit der nächste auf einem sauberen Schreibtisch beginnt.
+
+sprecher Alle
+
+schritt Danke
+text Danke fürs Zuschauen. Die Doku zu jedem Teil steht unter vibanos.cxdex.de. Fragen?
+notiz Fragen sammeln, jeder beantwortet die Fragen zu seinem Teil.
+notiz ps zeigt: Alle Prozesse der Vorführung sind beendet.
+befehl clear
+befehl ps
 ";
     }
 }
