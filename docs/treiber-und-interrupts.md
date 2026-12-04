@@ -148,10 +148,10 @@ Chat beendet.
 
 ## Bekannte Einschränkungen
 
-- Der Modus Kernel/User ist **simuliert**: COSMOS führt alles im Ring 0 der CPU aus, die Prüfung macht `Syscall.Invoke` in Software. Die Befehle `mode`, `runas` und `seclog` (VIB-12) gibt es noch nicht.
+- Der Modus Kernel/User ist **simuliert**: COSMOS führt alles im Ring 0 der CPU aus, die Prüfung macht `Syscall.Invoke` in Software. Die Befehle `mode`, `runas` und `seclog` aus VIB-12 gibt es nicht, die Aufgabe wurde abgebrochen.
 - Über Systemaufrufe laufen bisher `echo`, `time`, `shutdown`, `reboot` und `cat`. Die übrigen Dateibefehle (`write`, `ls`, `cp` …) greifen noch direkt auf das Dateisystem zu. `read` liefert die ganze Datei auf einmal, Schreiben über einen Deskriptor gibt es nicht. Beendet sich ein Prozess, ohne `close` aufzurufen, bleiben seine Dateien in der `FileTable` offen.
-- COM1 wird nur abgefragt, nicht über IRQ4 bedient: COSMOS 3.0.99 lässt über seine öffentliche Schnittstelle keinen eigenen Interrupt für COM1 anmelden. Empfangen (`receive`, Empfangspuffer, `chat`, Prüfsumme aus VIB-10) ist offen.
-- Treiber lassen sich nicht per Befehl starten oder stoppen, `inb`, `outb` und `beep` (PC-Speaker) fehlen noch (VIB-9). Die Ports greifen über `UnsafeAccessor` auf interne Teile von COSMOS zu und können mit einer neuen Version brechen.
+- COM1 wird nur abgefragt, nicht über IRQ4 bedient: COSMOS 3.0.99 lässt über seine öffentliche Schnittstelle keinen eigenen Interrupt für COM1 anmelden. `receive` und `chat` holen die Bytes deshalb in jedem Durchlauf der Kernel-Schleife ab.
+- Die Ports greifen über `UnsafeAccessor` auf interne Teile von COSMOS zu und können mit einer neuen Version brechen.
 - Die Tastatur meldet COSMOS selbst, VibanOS zählt nur die abgeholten Tasten.
 - Signale sind nur vier, eigene Handler hat bisher nur `counter` (USR1).
 

@@ -11,6 +11,7 @@ Regeln:
 
 - **Kurz und für Außenstehende.** Mitstudierende und Prüfer sollen das Thema in fünf Minuten verstehen. Einzelheiten zum Code gehören in die [Architektur](architektur.html) oder als Kommentar in den Code.
 - **Nur, was es wirklich gibt.** Befehle, Optionen und Ausgaben stammen aus dem Code (`VibanOS/Shell/CommandList.cs` und `VibanOS/Shell/Commands/`). Ausgaben kopierst du aus dem Terminal von VibanOS, nicht aus dem Gedächtnis.
+- **Das Warum gehört dazu.** Unter „Entscheidungen und warum“ steht, warum wir es so gebaut haben und wie wir darauf kamen, nicht nur, wie es funktioniert.
 - **Ehrlich bei den Grenzen.** Was fehlt oder nur simuliert ist, steht unter „Bekannte Einschränkungen“.
 - **Links ins Repo** zeigen auf den Branch `development`: `https://github.com/DHGE2025/VibanOS/blob/development/VibanOS/...`. Links auf andere Doku-Seiten enden auf `.html`, etwa `[Befehle](befehle.html)`.
 - Ein `|` in einer Tabellenzelle trennt sonst die Spalten. In Code schreibt man dort `<code>ps &#124; grep counter</code>` statt Backticks, denn auf der Doku-Seite (kramdown) bliebe ein `\|` mit Schrägstrich stehen.
@@ -40,6 +41,10 @@ Zwei, drei Sätze zum Aufbau, dann die wichtigsten Klassen:
 | Klasse | Datei | Aufgabe |
 | -- | -- | -- |
 | `Beispiel` | [`Ordner/Beispiel.cs`](https://github.com/DHGE2025/VibanOS/blob/development/VibanOS/Ordner/Beispiel.cs) | Was sie tut, in einem Satz |
+
+## Entscheidungen und warum
+
+- **Die Entscheidung in einem Satz.** Warum wir es so gemacht haben, was die Alternative gewesen wäre und wie wir darauf kamen.
 
 ## Befehle
 

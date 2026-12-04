@@ -12,13 +12,15 @@ VibanOS ist ein eigenes Betriebssystem, geschrieben in C# mit [COSMOS](https://g
 
 | Bereich | Was es gibt |
 | -- | -- |
-| Oberfläche | Schreibtisch, Fenster zum Ziehen und Schließen, Dock, Menüleiste mit Uhr |
-| Apps | Terminal, Dateien, Aktivitätsanzeige, Systemeinstellungen, „Über VibanOS“ |
-| Shell | Befehle wie `help`, `ls`, `cp`, `mv`, `rm`, `df`, `useradd`, `passwd`, `sudo`, `shutdown` |
-| Nutzer | Anmeldung mit Passwort, Nutzer und Gruppen, Rechte |
-| Festplatte | FAT-Dateisystem auf `disk.img`, eigener Ordner je Nutzer |
-| Kern | Prozesse und Scheduler, Speicherverwaltung, Systemaufrufe, Mailbox, Mutex, Semaphore |
-| Einstellungen | Auflösung, Akzentfarbe, Tastatur Deutsch/US, großer Mauszeiger, je Nutzer gespeichert |
+| Oberfläche | Schreibtisch, Fenster zum Ziehen, Vergrößern und Schließen, Dock, Menüleiste mit Uhr, Suche mit Strg+Leertaste, Mitteilungen, Sperrbildschirm und Bildschirmschoner |
+| Apps | Terminal, Dateien, Texteditor, Aktivitätsanzeige, Systemeinstellungen, Philosophen, das Spiel Schlange, „Über VibanOS“ |
+| Shell | 99 Befehle, Pipes und Umleitung, Tab-Vervollständigung, Skripte mit `sh` |
+| Nutzer | Anmeldung mit Passwort, Nutzer und Gruppen, Rechte, `sudo` |
+| Festplatte | FAT-Dateisystem auf `disk.img`, eigener Ordner je Nutzer, Dateirechte |
+| Kern | Prozesse und vier Scheduling-Strategien, Speicherverwaltung mit Seiten, Blöcken und Speicherschutz, Systemaufrufe, Mailbox, Mutex, Semaphore, Deadlock-Erkennung |
+| Hardware | Treiber für COM1, PC-Speaker und Netzwerkkarte, Timer-Interrupt, `ping` |
+| Einstellungen | Auflösung, Akzentfarbe, Hintergrundbild, Tastatur Deutsch/US, großer Mauszeiger, je Nutzer gespeichert |
+| Vortrag | Vorführung mit Autopilot (`vorfuehrung`) und Vortragsansicht in der Werkstatt |
 
 Wie die Teile zusammenhängen, steht in der [Architektur](architektur.html). Wie alles aussieht, legt das [Designsheet](design/designsheet.html) fest.
 
@@ -31,13 +33,14 @@ Jedes Teilsystem hat eine eigene Seite: kurz die Theorie, wie es in VibanOS umge
 | [Shell](shell.html): Befehle, Pipes, Umleitung | VIB-1, VIB-24, VIB-32 |
 | [Skripte](skripte.html): `sh`, Variablen, `if`, `for` | VIB-28 |
 | [Dateisystem und Dateirechte](dateisystem.html) | VIB-2, VIB-18, VIB-26 |
-| [Prozesse und Scheduler](prozesse.html) | VIB-3, VIB-15 |
+| [Prozesse und Scheduler](prozesse.html) | VIB-3, VIB-15 (VIB-36 Multicore abgebrochen) |
 | [Speicherverwaltung](speicherverwaltung.html): Rahmen, Fragmentierung, Speicherschutz | VIB-5, VIB-6, VIB-7 |
 | [Synchronisation, Deadlocks und Nachrichten](synchronisation.html) | VIB-8, VIB-13 |
-| [Treiber, Systemaufrufe und Interrupts](treiber-und-interrupts.html) | VIB-9 bis VIB-12, VIB-14 |
+| [Treiber, Systemaufrufe und Interrupts](treiber-und-interrupts.html) | VIB-9 bis VIB-11, VIB-14 (VIB-12 abgebrochen) |
 | [Netzwerk](netzwerk.html) | VIB-23 |
 | [Nutzer und Rechte](nutzer-und-rechte.html) | VIB-16, VIB-17, VIB-27 |
 | [Oberfläche](oberflaeche.html) | VIB-27, VIB-37 und die Apps |
+| [Automatische Prüfung](pruefen.html): GitHub Actions | VIB-31 |
 
 Dazu: [alle Befehle mit Beispielen](befehle.html), der [Ablauf der Vorführung](vorfuehrung.html) für die Präsentation und die [Vorlage](vorlage-thema.html) für neue Themenseiten. Bauen und starten steht im [README](https://github.com/DHGE2025/VibanOS#readme).
 
@@ -46,7 +49,7 @@ Dazu: [alle Befehle mit Beispielen](befehle.html), der [Ablauf der Vorführung](
 - Der Code liegt auf [GitHub](https://github.com/DHGE2025/VibanOS), gearbeitet wird auf dem Branch `development`.
 - Die Aufgaben stehen in Linear im Team **VIB**, jede hat eine Kennung wie `VIB-23`.
 - Mit der **Werkstatt** holt, baut und startet man jeden Branch per Klick.
-- Jede Änderung kommt als Pull Request gegen `development` und wird von Antonio geprüft.
+- Jede Änderung kommt als Pull Request gegen `development` und wird von Antonio geprüft. Vorher prüft GitHub Actions jeden PR von selbst ([Automatische Prüfung](pruefen.html)).
 
 Wie das Schritt für Schritt geht, steht unter [Implementierung](implementierung.html).
 

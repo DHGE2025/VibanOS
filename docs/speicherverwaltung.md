@@ -30,6 +30,19 @@ Der Speicher ist **simuliert**: `PhysicalMemory` ist ein Byte-Feld von 1 MB, auf
 | `BlockAllocator`, `MemoryBlock`, `FitStrategy` | [`Memory/BlockAllocator.cs`](https://github.com/DHGE2025/VibanOS/blob/development/VibanOS/Memory/BlockAllocator.cs) | Blöcke variabler Größe, First/Best/Worst Fit, Zusammenfassen, Kompaktieren, Kennzahlen |
 | Befehle | [`MemoryCommands.cs`](https://github.com/DHGE2025/VibanOS/blob/development/VibanOS/Shell/Commands/MemoryCommands.cs), [`FragmentationCommands.cs`](https://github.com/DHGE2025/VibanOS/blob/development/VibanOS/Shell/Commands/FragmentationCommands.cs), [`ProtectionCommands.cs`](https://github.com/DHGE2025/VibanOS/blob/development/VibanOS/Shell/Commands/ProtectionCommands.cs) | Je Teilaufgabe eine Datei |
 
+## Entscheidungen und warum
+
+- **Simulierter Speicher statt echter MMU.** Die Seitentabellen der CPU umzuprogrammieren ist unter COSMOS riskant: Ein Fehler lässt das ganze System abstürzen und ist schwer zu finden. Auf dem simulierten Speicher gilt dasselbe Prinzip, man kann es aber in der Shell sichtbar machen und gefahrlos ausprobieren.
+- **`translate` rechnet nicht selbst.** Der Befehl zeigt die Schritte, die physische Adresse holt er aber aus derselben Methode, die echte Lese- und Schreibzugriffe nutzen. So kann die Anzeige nie etwas anderes behaupten, als das System tut. Ein Page Fault bei `translate` landet nicht in `memlog`, weil nur nachgeschaut und nicht zugegriffen wird.
+- **Freigegebene Seiten bleiben als „nicht vorhanden“ stehen.** Würden wir sie löschen, rutschten die Seitennummern dahinter nach vorn, und die virtuellen Adressen eines Prozesses änderten sich.
+- **Ein eigener Blockbereich in 8 Rahmen.** Seiten und Blöcke teilen sich denselben simulierten RAM. Damit sie sich nicht in die Quere kommen, holt sich `malloc` beim ersten Aufruf 8 zusammenhängende Rahmen und gibt sie zurück, wenn kein Block mehr existiert. Vorher bleibt der Speicher frei für Prozesse.
+- **Aufrunden auf 16 Byte.** Echte Speicherverwaltungen runden auch auf. So entsteht interne Fragmentierung, die `fragstat` messen kann, zum Vergleich mit dem Verschnitt ganzer 4-KB-Seiten.
+- **`malloc` sagt, warum es scheitert:** „zu wenig frei“ oder „genug frei, aber nicht am Stück“. Das zweite ist genau externe Fragmentierung. Gemessen wird sie als 1 − größte Lücke / freier Speicher, die Formel aus der Aufgabe.
+- **`fragtest` auf eigenen Kopien.** Der Vergleich der Strategien läuft auf drei gedachten Bereichen. Er fasst den echten Speicher nicht an und liefert jedes Mal dasselbe Ergebnis. Bei dieser Folge gewinnt Best Fit, das ist aber nicht immer so: Bei anderen Folgen hinterlässt Best Fit viele winzige Reste.
+- **Gemeinsamer Speicher über denselben Rahmen.** Zwei Seitentabellen zeigen auf denselben Rahmen, so machen es auch echte Systeme. Man sieht dabei, dass Schutz pro Eintrag gilt: Derselbe Speicher ist für A beschreibbar und für B nur lesbar. Der Rahmen wird erst frei, wenn ihn keiner mehr eingeblendet hat, sonst könnte ein dritter Prozess ihn bekommen, während B noch darauf zugreift.
+- **`peek` und `poke` beenden den Prozess nicht.** Dort greift der Mensch an der Shell zu, nicht der Prozess. Der Zugriff wird trotzdem abgelehnt und protokolliert. In `memdemo` dagegen löst der Prozess die Verletzung selbst aus und wird beendet.
+- **Rechte in Unix-Schreibweise (`rwx`).** Das kennt man von `ls -l`.
+
 ## Befehle
 
 | Befehl | Was er tut |
