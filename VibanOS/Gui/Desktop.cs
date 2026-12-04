@@ -1032,6 +1032,7 @@ namespace VibanOS.Gui
         {
             x = y = 0;
             if (t.Length == 1 && t[0] == "mitte") { x = scene.Width / 2; y = scene.Height / 2; return true; }
+            if (t.Length == 1 && t[0] == "uhr") { x = (clockX + scene.Width - T.Space.L) / 2; y = T.Size.MenuBar / 2; return true; } // öffnet die Mitteilungen
             if (t.Length == 2 && t[0] == "rand")
             {
                 // So nah am Rand, dass ein gezogenes Fenster andockt (SnapEdgesAt), aber nicht an einer Ecke.
