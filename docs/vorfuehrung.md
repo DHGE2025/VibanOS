@@ -158,7 +158,7 @@ Sagen: Skripte kennen Variablen, `if`, `for` und `sleep`, und sie laufen in Schr
 
 `vorfuehrung` startet die eingebaute Vorführung für den Vortrag. Der Mauszeiger fährt flüssig zu seinen Zielen und klickt, Befehle erscheinen im Terminal, als würden sie getippt. Unten steht eine Tafel mit Überschrift, Erklärung und Fortschritt.
 
-Der Ablauf hat 36 Schritte in drei Teilen und ein Danke:
+Der Ablauf hat 46 Schritte in fünf Teilen und ein Danke:
 
 | Schritte | Sprecher | Teil |
 | -- | -- | -- |
@@ -169,9 +169,11 @@ Der Ablauf hat 36 Schritte in drei Teilen und ein Danke:
 | 15 bis 19 | Antonio | Die speisenden Philosophen: Deadlock, Auflösen, Banker-Algorithmus, Zusammenfassung mit Aufräumen |
 | 20 bis 25 | Niclas | Fenstergröße, Ordner kopieren und löschen, Umbenennen und Löschen in Dateien, Skripte, Nutzer und Gruppen, Nutzer anlegen und löschen |
 | 26 bis 35 | Basti | Texteditor, Speicher, Seitentabelle, Blöcke variabler Größe, externe Fragmentierung, Kompaktieren, First/Best/Worst Fit, Speicherschutz, Protokoll der Verstöße, automatische Prüfung |
-| 36 | alle | Danke und Fragen |
+| 36 bis 41 | Finn | Treiber und Ports (`drivers`, `inb`, `beep`), serielle Schnittstelle (`send`), Systemaufrufe (`strace`), Mitteilungen (`notify`), Suche mit Strg+Leertaste (rechnet, öffnet die Schlange), eine kurze Runde Schlange |
+| 42 bis 45 | Vicken | Scheduling (`sched`, `schedtest`), Kommunikation zwischen Prozessen (`ipcdemo async`), Rechte der Systemaufrufe (`syscalls`), Sperre und Hintergrund |
+| 46 | alle | Danke und Fragen |
 
-Die Teile von Vicken und Finn kommen vor das Danke in `Autopilot.Show` (`Gui/Autopilot.cs`), die Stelle ist dort markiert. Jeder Teil beginnt mit einem Kommentar und `sprecher <Name>` und räumt am Ende auf (Apps zu, gestartete Prozesse beendet, Dateien gelöscht), damit der nächste auf einem sauberen Schreibtisch beginnt. Deshalb lässt sich auch mitten in einem Teil einsteigen: `vorfuehrung 20` beginnt bei Niclas, `vorfuehrung 26` bei Basti.
+Neue Teile kommen vor das Danke in `Autopilot.Show` (`Gui/Autopilot.cs`), die Stelle ist dort markiert. Jeder Teil beginnt mit einem Kommentar und `sprecher <Name>` und räumt am Ende auf (Apps zu, gestartete Prozesse beendet, Dateien gelöscht), damit der nächste auf einem sauberen Schreibtisch beginnt. Deshalb lässt sich auch mitten in einem Teil einsteigen: `vorfuehrung 20` beginnt bei Niclas, `vorfuehrung 26` bei Basti, `vorfuehrung 36` bei Finn, `vorfuehrung 42` bei Vicken.
 
 ![Vorführung mit Autopilot](design/vorfuehrung.png)
 
@@ -194,12 +196,12 @@ Eine Ablaufdatei hat eine Anweisung je Zeile, `#` leitet einen Kommentar ein:
 | `ziehe <ziel> nach <ziel>` | mit gedrückter Taste von einem Ziel zum anderen |
 | `tippe <text>` | Text tippen, wohin gerade die Tastatur geht |
 | `befehl <text>` | Terminal nach vorn holen, Befehl tippen, Eingabe drücken und warten, bis er fertig ist |
-| `taste <name>` | eine Taste: `enter`, `escape`, `tab`, `leertaste`, `links`, `rechts`, `hoch`, `runter`, `entf` |
+| `taste <name>` | eine Taste: `enter`, `escape`, `tab`, `leertaste`, `links`, `rechts`, `hoch`, `runter`, `entf`, `suche` (wie Strg+Leertaste) |
 | `warte <sekunden>` | warten, auch `0.5` |
 | `sprecher <Name>` | wer ab dem nächsten Schritt vorträgt, nur in der Vortragsansicht zu sehen |
 | `notiz <Stichpunkt>` | ein Stichpunkt zum Schritt für die Vortragsansicht, eine Zeile je Stichpunkt |
 
-Ziele: `dock <app>`, `titel <app>`, `schliessen <app>`, `minimieren <app>`, `zoomen <app>`, `ecke <app>` (unten rechts, zum Größerziehen), `knopf <app> <name>`, `rand links|rechts|oben|unten`, `mitte`. Apps heißen wie im Dock, klein und ohne Umlaute: `dateien`, `terminal`, `editor`, `aktivitaet`, `einstellungen`, `info`, `philosophen`, `schlange`. Knöpfe der App Philosophen: `deadlock`, `aufloesen`, `banker`. Knopf der App Schlange: `start`. Knöpfe des Texteditors: `neu`, `sichern`. In der App Dateien: `umbenennen`, `loeschen` und jede sichtbare Zeile mit ihrem Namen (`knopf dateien notiz.txt`). Die Knöpfe erscheinen erst nach der Wahl einer Zeile, eine Zeile außerhalb der Liste blättert die App erst her. Auf so ein Ziel wartet der Autopilot bis zu einer Sekunde, erst dann überspringt er es. Ein Fehler in der Datei meldet die Zeile, bevor etwas passiert.
+Ziele: `dock <app>`, `titel <app>`, `schliessen <app>`, `minimieren <app>`, `zoomen <app>`, `ecke <app>` (unten rechts, zum Größerziehen), `knopf <app> <name>`, `rand links|rechts|oben|unten`, `mitte`, `uhr` (Uhr in der Menüleiste, öffnet und schließt die Mitteilungszentrale). Apps heißen wie im Dock, klein und ohne Umlaute: `dateien`, `terminal`, `editor`, `aktivitaet`, `einstellungen`, `info`, `philosophen`, `schlange`. Knöpfe der App Philosophen: `deadlock`, `aufloesen`, `banker`. Knopf der App Schlange: `start`. Knöpfe des Texteditors: `neu`, `sichern`. In der App Dateien: `umbenennen`, `loeschen` und jede sichtbare Zeile mit ihrem Namen (`knopf dateien notiz.txt`). Die Knöpfe erscheinen erst nach der Wahl einer Zeile, eine Zeile außerhalb der Liste blättert die App erst her. Auf so ein Ziel wartet der Autopilot bis zu einer Sekunde, erst dann überspringt er es. Ein Fehler in der Datei meldet die Zeile, bevor etwas passiert.
 
 ```
 schritt Prozesse
