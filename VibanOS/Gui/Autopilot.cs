@@ -972,7 +972,7 @@ notiz Unser RAM ist simuliert: 1 MB in 256 Rahmen zu je 4 KB. Jeder Prozess hat 
 notiz Als Beispiel starten wir mit start counter einen kleinen Prozess, der nur hochzählt. Er bekommt beim Start eine Seite und mit alloc zwei weitere. Er hat jetzt die Seiten 0, 1 und 2.
 notiz translate rechnet eine Adresse um. 4112 geteilt durch 4096 ist Seite 1, der Rest 16 ist der Offset. Physisch ist das die Rahmennummer mal die Größe einer Seite, plus der Offset.
 notiz Die Adresse 20000 liegt in Seite 4. Die hat der Prozess nicht, also gibt es einen Page Fault.
-notiz Das ist nicht die echte MMU der CPU, die richtet COSMOS ein. Unser simuliertes RAM macht das Verfahren sichtbar.
+notiz Wichtig: Das ist nicht der echte Arbeitsspeicher des Rechners, den verwaltet COSMOS für uns. Wir haben ein eigenes, simuliertes RAM gebaut, damit man das Verfahren Schritt für Schritt sehen kann.
 text Ein simuliertes RAM von 1 MB in 256 Rahmen mit Seitentabellen. Eine Adresse wird in Schritten übersetzt, eine Seite,
 text die der Prozess nicht hat, löst einen Page Fault aus.
 befehl clear
