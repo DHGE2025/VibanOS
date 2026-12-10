@@ -1036,7 +1036,7 @@ schritt Kompaktieren
 notiz Wie bekommen wir die 6 KB trotzdem unter?
 notiz compact schiebt die belegten Blöcke samt Inhalt zusammen. A bleibt bei 0, C rückt von 12 auf 8 KB, E von 24 auf 16 KB.
 notiz Aus zwei kleinen Lücken wird eine große, und jetzt passt der Block von 6 KB. Am Ende bleiben 2 KB frei.
-notiz Das geht nur, weil sich Adressen ändern dürfen. Wir merken uns Blocknummern statt Adressen. In C bekommt ein Programm von malloc direkt die Adresse und speichert sie überall, die kann man nicht alle nachziehen.
+notiz Das geht nur, weil sich Adressen ändern dürfen. Wir merken uns Blocknummern statt Adressen. In C merkt sich ein Programm die Adresse selbst. Verschiebt man den Block, zeigt sie ins Leere.
 text compact schiebt die belegten Blöcke samt Inhalt zusammen. Aus zwei kleinen Lücken wird eine große, jetzt passt
 text der Block.
 befehl clear
