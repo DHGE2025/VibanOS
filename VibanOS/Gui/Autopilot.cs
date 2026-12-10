@@ -1087,7 +1087,7 @@ schritt Automatische Prüfung
 notiz Zum Schluss etwas, das man im System nicht sieht, das aber dem ganzen Team hilft.
 notiz Jeder Pull Request wird automatisch gebaut und getestet, bevor er in den gemeinsamen Stand kommt. Das nennt man Continuous Integration.
 notiz Erst läuft unser Selbsttest. Er fährt das System ohne VM hoch und spielt eine ganze Sitzung durch. Das geht, weil nur zwei Dateien COSMOS kennen, für die Hardware setzt der Test Attrappen ein.
-notiz Dann kommt der echte Bau mit COSMOS. Rot heißt: nicht mergen.
+notiz Dann kommt der echte Bau mit COSMOS. Klappt beides, bekommt der Pull Request einen grünen Haken. Schlägt etwas fehl, wird er rot, und dann wird nicht gemergt.
 notiz Ob die Hardware mitspielt, zeigt nur der Test in der VM. Damit gebe ich an Finn ab.
 text Jeder Pull Request bekommt automatisch einen grünen oder roten Haken: der Selbsttest ohne VM und der echte
 text COSMOS-Bau. Rot heißt: nicht mergen.
