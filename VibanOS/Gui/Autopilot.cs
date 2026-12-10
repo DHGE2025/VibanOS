@@ -1024,7 +1024,7 @@ notiz Jetzt sind 8 KB frei. Passt ein Block von 6 KB?
 notiz Nein. Insgesamt ist genug frei, aber nicht am Stück. Das ist externe Fragmentierung, und malloc sagt das selbst.
 notiz Wir messen sie als 1 minus größte Lücke durch freien Speicher. Hier also 1 minus 4 durch 8, das sind 50 Prozent.
 notiz Daneben gibt es interne Fragmentierung: Will man 5 KB, bekommt man aber 8 KB, bleiben 3 KB im Block ungenutzt. Bei uns passiert das hier nicht, weil alle Größen genau aufgehen.
-notiz Paging hat übrigens nur interne Fragmentierung, weil jede Seite in jeden freien Rahmen passt.
+notiz Bei den Seiten vorhin gab es das Problem nicht: Alle Seiten sind gleich groß, also passt jede in jeden freien Rahmen. Externe Fragmentierung entsteht erst, wenn die Blöcke verschieden groß sind.
 text 8 KB sind frei, aber in zwei Lücken zu 4 KB. Ein Block von 6 KB passt nicht, obwohl genug frei ist. Das ist
 text externe Fragmentierung, malloc sagt es selbst.
 befehl clear
