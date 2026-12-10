@@ -984,7 +984,7 @@ befehl translate $p 20000
 
 schritt Seitentabelle und Freigeben
 notiz Jetzt schauen wir in die Seitentabelle selbst.
-notiz pagetable zeigt, welche Seite in welchem Rahmen liegt. Jede Seite kann in jedem freien Rahmen liegen, deshalb gibt es beim Paging keine externe Fragmentierung.
+notiz pagetable zeigt, welche Seite in welchem Rahmen liegt. Jede Seite kann in jedem freien Rahmen liegen, sie müssen nicht nebeneinander sein.
 notiz free gibt Seite 0 zurück. Der Rahmen wird frei, die Seite bleibt aber als nicht vorhanden stehen, sonst würden die Seiten dahinter nach vorn rutschen.
 notiz In der Rahmenübersicht heißt eine Raute belegt und ein Punkt frei. Es sind mehr Rauten als unsere drei Seiten, weil jedes offene Fenster ein eigener Prozess ist.
 notiz Bekommt ein Prozess einen Rahmen neu, wird er vorher mit Nullen gefüllt. So kann niemand lesen, was der Vorgänger dort stehen hatte.
