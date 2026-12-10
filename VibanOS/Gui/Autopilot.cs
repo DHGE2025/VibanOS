@@ -1049,7 +1049,7 @@ schritt First, Best und Worst Fit
 notiz Bisher gab es immer nur eine passende Lücke. Was, wenn mehrere groß genug sind?
 notiz First Fit nimmt die erste Lücke, die passt, Best Fit die kleinste und Worst Fit die größte.
 notiz Best Fit lässt oft winzige Reste übrig, die keiner mehr braucht. Worst Fit will genau das vermeiden und lässt große Reste.
-notiz fragtest gibt allen drei dieselbe Aufgabe: Lücken zu 2, 1, 5 und 5 KB, dann Anfragen über 1, 2, 4, 5 und 3 KB.
+notiz fragtest gibt allen drei dieselbe Aufgabe: Der Speicher wird gefüllt, drei Blöcke werden freigegeben, und dann kommen dieselben fünf Anfragen, das steht oben im Terminal.
 notiz Best Fit legt die 1 und 2 KB genau in die kleinen Lücken und hat die großen noch für 4 und 5 KB. First und Worst Fit verbrauchen die großen Lücken zu früh, bei ihnen scheitern die 5 KB.
 notiz Hier gewinnt Best Fit. Aber mit einer anderen Folge von Anfragen kann jede Strategie verlieren.
 text fragtest lässt alle drei Strategien dieselbe Folge von Anfragen abarbeiten. Hier gewinnt Best Fit, aber keine
