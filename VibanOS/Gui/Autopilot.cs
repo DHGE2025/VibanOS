@@ -1065,8 +1065,10 @@ schritt Speicherschutz
 notiz Bis jetzt ging es darum, wo Speicher hinkommt. Jetzt geht es darum, wer darauf zugreifen darf.
 notiz Jede Seite hat drei Rechte: lesen, schreiben und ausführen. Vor jedem Zugriff wird geprüft, ob die Seite dem Prozess gehört und ob die Rechte passen. In echter Hardware macht das die MMU.
 notiz memdemo startet zwei Prozesse, A und B. A schreibt 42 in seine Seite 0. B liest an derselben Adresse, findet aber nur eine 0, denn jeder hat seine eigene Seitentabelle und landet in seinem eigenen Rahmen.
-notiz Drei Zugriffe werden abgelehnt, das sind die roten Zeilen. B liest eine Seite, die er nicht hat: Page Fault. A stellt seine Seite auf nur lesen und schreibt trotzdem: Schutzverletzung. Und B schreibt in gemeinsamen Speicher, den er nur lesen darf.
-notiz Nach dem letzten Verstoß wird B beendet, das System läuft weiter.
+notiz Dann liest B eine Seite, die er gar nicht hat: Page Fault. Und A stellt seine Seite auf nur lesen und schreibt trotzdem hinein: Schutzverletzung.
+notiz Danach teilt A seine Seite mit B. Gemeinsamer Speicher heißt bei uns: Zwei Seitentabellen zeigen auf denselben Rahmen, jede mit eigenen Rechten. Es wird nichts kopiert, deshalb sieht B sofort, was A schreibt.
+notiz Für A ist der Rahmen beschreibbar, für B nur lesbar. Schreibt B trotzdem hinein, wird das abgelehnt und B beendet. Das System läuft weiter.
+notiz Gibt A die Seite später frei, geht der Rahmen an B über. Frei wird er erst, wenn ihn niemand mehr benutzt.
 text Jede Seite hat Rechte wie bei Unix. Jeder Zugriff wird vorher geprüft: fremder Speicher und Schreiben auf eine
 text schreibgeschützte Seite werden abgelehnt, der Prozess endet.
 befehl clear
@@ -1074,10 +1076,8 @@ befehl memdemo
 
 schritt Protokoll der Verstöße
 notiz Alle abgelehnten Zugriffe landen im Protokoll.
-notiz memlog zeigt die drei Verstöße aus memdemo mit Prozess und Seite. Der Page Fault von translate aus dem Speicher-Schritt fehlt, weil translate nur nachschaut und nicht zugreift.
-notiz Gemeinsamer Speicher heißt bei uns: Zwei Seitentabellen zeigen auf denselben Rahmen, jede mit eigenen Rechten. Es wird nichts kopiert, deshalb sieht B sofort, was A schreibt.
-notiz Für A ist der Rahmen beschreibbar, für B nur lesbar. Deshalb wurde der Schreibversuch von B abgelehnt.
-notiz Gibt A seine Seite frei, geht der Rahmen an B über. Frei wird er erst, wenn ihn niemand mehr benutzt.
+notiz memlog zeigt genau die drei roten Zeilen aus memdemo, jeweils mit Prozess und Seite: den Page Fault von B, den Schreibversuch von A auf seine schreibgeschützte Seite und den Schreibversuch von B in den gemeinsamen Speicher.
+notiz Der Page Fault von translate aus dem Speicher-Schritt fehlt, weil translate nur nachschaut und nicht zugreift.
 text memlog listet jeden abgelehnten Zugriff. Gemeinsamer Speicher heißt: zwei Seitentabellen zeigen auf denselben
 text Rahmen, jede mit eigenen Rechten.
 befehl clear
