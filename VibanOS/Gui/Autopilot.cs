@@ -947,11 +947,12 @@ befehl users
 sprecher Basti
 
 schritt Texteditor
-notiz Beim Editor geht es um die Frage, wann ein System Rechte prüft. Zwischen Prüfen und Benutzen kann sich etwas ändern, das nennt man Time of Check to Time of Use.
-notiz Je näher die Prüfung am Zugriff liegt, desto kleiner ist die Lücke. Darum prüft unser Editor die Rechte beim Sichern noch einmal, genau wie der Befehl write.
-notiz Eine bestehende Datei braucht Schreibrecht an sich selbst, eine neue Datei Schreibrecht am Ordner. Ohne Schreibrecht öffnet der Editor nur zum Lesen.
-notiz Wie bei vi entsteht eine neue Datei erst beim ersten Sichern. Sie gehört dann dem angemeldeten Nutzer und bekommt die Standardrechte 644.
-notiz Schließt man mit ungesicherten Änderungen, fragt der Editor nach: Nicht sichern, Abbrechen oder Sichern, wie unter macOS.
+notiz Danke, Niclas. Ich zeige euch den Texteditor, die Speicherverwaltung und die automatische Prüfung.
+notiz Der Texteditor öffnet Dateien per Doppelklick in der App Dateien oder, wie hier, mit edit im Terminal.
+notiz vortrag.txt gibt es noch nicht. Sie entsteht erst beim ersten Sichern und bekommt dann die Standardrechte 644.
+notiz Die Rechte prüft der Editor direkt vor dem Schreiben noch einmal. Dazwischen könnte jemand sie mit chmod geändert haben, dieses Problem heißt Time of Check to Time of Use.
+notiz Ohne Schreibrecht öffnet der Editor nur zum Lesen. Wer mit ungesicherten Änderungen schließt, wird gefragt, wie unter macOS.
+notiz cat zeigt: Der Text ist wirklich in der Datei gelandet.
 text Eine App zum Schreiben, öffnet per Doppelklick in Dateien oder mit edit im Terminal. Sichern mit Strg+S oder dem
 text Knopf, die Rechte prüft der Editor erst beim Sichern.
 befehl clear
@@ -966,11 +967,12 @@ befehl cat vortrag.txt
 befehl rm vortrag.txt
 
 schritt Speicher
-notiz Paging teilt den Speicher in gleich große Rahmen und jeden Adressraum in Seiten derselben Größe. Eine Seitentabelle je Prozess sagt, wo welche Seite liegt.
-notiz Unser RAM ist simuliert: 1 MB in 256 Rahmen zu je 4 KB. Jeder Prozess bekommt beim Start eine erste Seite, mit alloc bekommt er weitere.
-notiz Die Seite ist Adresse durch Seitengröße, der Rest ist der Offset. Physisch rechnet man Rahmen mal Seitengröße plus Offset.
-notiz 0x1010 ist 4112, also Seite 1 mit Offset 16. 20000 liegt in Seite 4, die der Prozess nicht hat. Fehlt eine Seite in der Tabelle, ist das ein Page Fault.
-notiz Das ist nicht die echte MMU der CPU, die richtet COSMOS ein. Das simulierte RAM macht die Verfahren sichtbar. Swapping gibt es nicht, ein Page Fault ist immer ein Fehler.
+notiz Jetzt zum Speicher: erst Seiten fester Größe, dann Blöcke variabler Größe, am Ende der Schutz.
+notiz Unser RAM ist simuliert: 1 MB in 256 Rahmen zu je 4 KB. Jeder Prozess hat eine Seitentabelle, die sagt, in welchem Rahmen seine Seiten liegen.
+notiz Als Beispiel starten wir mit start counter einen kleinen Prozess, der nur hochzählt. Er bekommt beim Start eine Seite und mit alloc zwei weitere. Er hat jetzt die Seiten 0, 1 und 2.
+notiz translate rechnet eine Adresse um. 4112 geteilt durch 4096 ist Seite 1, der Rest 16 ist der Offset. Physisch ist das die Rahmennummer mal die Größe einer Seite, plus der Offset.
+notiz Die Adresse 20000 liegt in Seite 4. Die hat der Prozess nicht, also gibt es einen Page Fault.
+notiz Wichtig: Das ist nicht der echte Arbeitsspeicher des Rechners, den verwaltet COSMOS für uns. Wir haben ein eigenes, simuliertes RAM gebaut, damit man das Verfahren Schritt für Schritt sehen kann.
 text Ein simuliertes RAM von 1 MB in 256 Rahmen mit Seitentabellen. Eine Adresse wird in Schritten übersetzt, eine Seite,
 text die der Prozess nicht hat, löst einen Page Fault aus.
 befehl clear
@@ -981,11 +983,11 @@ befehl translate $p 0x1010
 befehl translate $p 20000
 
 schritt Seitentabelle und Freigeben
-notiz Das Betriebssystem führt Buch über freie Rahmen. Jede Seite kann in jedem freien Rahmen liegen, ein Prozess braucht also keinen zusammenhängenden Speicher.
-notiz Die virtuellen Adressen sind lückenlos, die Rahmen dahinter dürfen verstreut liegen. Deshalb gibt es beim Paging keine externe Fragmentierung.
-notiz Beim Freigeben wird der Rahmen wieder frei. Die Seite bleibt als nicht vorhanden in der Tabelle, sonst rutschten die Seiten dahinter nach vorn.
-notiz In der Rahmenübersicht heißt eine Raute belegt und ein Punkt frei. Belegt sind auch Rahmen anderer Prozesse, denn jedes offene Fenster läuft als eigener Prozess.
-notiz Beim nächsten alloc wird zuerst die Lücke gefüllt. Der Rahmen wird vorher mit Nullen gefüllt, damit nichts vom Vorgänger übrig bleibt.
+notiz Jetzt schauen wir in die Seitentabelle selbst.
+notiz pagetable zeigt, welche Seite in welchem Rahmen liegt. Jede Seite kann in jedem freien Rahmen liegen, sie müssen nicht nebeneinander sein.
+notiz free gibt Seite 0 zurück. Der Rahmen wird frei, die Seite bleibt aber als nicht vorhanden stehen, sonst würden die Seiten dahinter nach vorn rutschen.
+notiz In der Rahmenübersicht heißt eine Raute belegt und ein Punkt frei. Es sind mehr Rauten als unsere drei Seiten, weil jedes offene Fenster ein eigener Prozess ist.
+notiz Bekommt ein Prozess einen Rahmen neu, wird er vorher mit Nullen gefüllt. So kann niemand lesen, was der Vorgänger dort stehen hatte.
 text pagetable zeigt, welche Seite in welchem Rahmen liegt. free gibt eine Seite zurück, sie bleibt als nicht vorhanden
 text stehen, damit sich die Adressen der anderen Seiten nicht verschieben.
 befehl clear
@@ -995,11 +997,10 @@ befehl pagetable $p
 befehl frames
 
 schritt Blöcke variabler Größe
-notiz Neben Seiten fester Größe gibt es Blöcke variabler Größe, wie bei malloc in C. Der Verwalter führt eine Liste belegter Blöcke und eine Liste freier Lücken.
-notiz Dafür gibt es einen einzigen gemeinsamen Bereich von 32 KB, also 8 Rahmen. Belegt werden sie erst beim ersten malloc und wieder frei, wenn kein Block mehr existiert.
-notiz Jeder Block wird auf ein Vielfaches von 16 Byte aufgerundet und nimmt den Anfang einer Lücke. Unsere fünf Blöcke füllen die 32 KB genau aus.
-notiz Beim Freigeben werden direkt benachbarte Lücken zusammengefasst. Zwischen B und D liegt aber C, also bleiben es zwei getrennte Lücken zu je 4 KB.
-notiz Frei sind damit 8 KB, aber nicht am Stück. Genau das wird gleich zum Problem.
+notiz Seiten haben immer dieselbe Größe. Programme wollen aber oft Speicher in beliebiger Größe, wie malloc in C.
+notiz Dafür gibt es einen eigenen Bereich von 32 KB. Der Verwalter führt eine Liste belegter Blöcke und eine Liste freier Lücken.
+notiz Wir füllen den Bereich mit fünf Blöcken, A bis E, mit 8, 4, 8, 4 und 8 KB. Das sind genau 32 KB.
+notiz Dann geben wir B und D frei. Benachbarte Lücken werden zusammengefasst, aber zwischen B und D liegt C. Also bleiben zwei Lücken zu je 4 KB.
 text Neben festen Seiten gibt es Blöcke beliebiger Größe in einem eigenen Bereich von 32 KB. Wir füllen ihn mit fünf
 text Blöcken und geben zwei davon wieder frei.
 befehl clear
@@ -1019,11 +1020,11 @@ befehl mfree $d
 befehl memmap
 
 schritt Externe Fragmentierung
-notiz Externe Fragmentierung heißt: Insgesamt ist genug frei, aber nicht am Stück. Ein Block muss am Stück liegen, weil er über Startadresse und Versatz angesprochen wird.
-notiz Interne Fragmentierung ist dagegen der Verschnitt in einem Block, wenn auf eine feste Größe aufgerundet wird. Paging hat dank Seitentabelle nur interne.
-notiz Wir rechnen externe Fragmentierung als 1 minus größte Lücke durch freien Speicher. Hier also 1 minus 4 durch 8, das sind 50 Prozent.
-notiz Interne Fragmentierung gibt es hier keine, alle Größen sind Vielfache von 16 Byte. Und 8 KB sind genau zwei Seiten.
-notiz Ein Beispiel: 3000 Byte werden zu 3008, also 8 Byte Verschnitt. Mit ganzen Seiten wären es 1096 Byte Verschnitt. Kleine Einheiten sparen Platz, riskieren aber externe Fragmentierung.
+notiz Jetzt sind 8 KB frei. Passt ein Block von 6 KB?
+notiz Nein. Insgesamt ist genug frei, aber nicht am Stück. Das ist externe Fragmentierung, und malloc sagt das selbst.
+notiz Wir messen sie als 1 minus größte Lücke durch freien Speicher. Hier also 1 minus 4 durch 8, das sind 50 Prozent.
+notiz Daneben gibt es interne Fragmentierung: Will man 5 KB, bekommt man aber 8 KB, bleiben 3 KB im Block ungenutzt. Bei uns passiert das hier nicht, weil alle Größen genau aufgehen.
+notiz Bei Seiten gibt es das nicht, weil alle gleich groß sind.
 text 8 KB sind frei, aber in zwei Lücken zu 4 KB. Ein Block von 6 KB passt nicht, obwohl genug frei ist. Das ist
 text externe Fragmentierung, malloc sagt es selbst.
 befehl clear
@@ -1032,11 +1033,10 @@ befehl malloc 6K
 befehl fragstat
 
 schritt Kompaktieren
-notiz Kompaktieren beseitigt externe Fragmentierung. Die belegten Blöcke werden zusammengeschoben, bis alles Freie eine einzige Lücke bildet.
-notiz Jeder Block rückt direkt hinter seinen Vorgänger. A bleibt bei 0, C rückt von 12 auf 8 KB, E von 24 auf 16 KB.
-notiz Der Inhalt wird im simulierten RAM mitkopiert, es geht nichts verloren. Das kostet aber Zeit, hier werden zweimal 8 KB bewegt.
-notiz Danach passt der neue Block von 6 KB direkt hinter E, und am Ende bleiben 2 KB frei.
-notiz Kompaktieren geht nur, wenn sich Adressen ändern dürfen. Wir merken uns Blocknummern statt Adressen. In C hält ein Programm rohe Zeiger, die man nicht nachziehen kann.
+notiz Wie bekommen wir die 6 KB trotzdem unter?
+notiz compact schiebt die belegten Blöcke samt Inhalt zusammen. A bleibt bei 0, C rückt von 12 auf 8 KB, E von 24 auf 16 KB.
+notiz Aus zwei kleinen Lücken wird eine große, und jetzt passt der Block von 6 KB. Am Ende bleiben 2 KB frei.
+notiz Das geht nur, weil sich Adressen ändern dürfen. Wir merken uns Blocknummern statt Adressen. In C merkt sich ein Programm die Adresse selbst. Verschiebt man den Block, zeigt sie ins Leere.
 text compact schiebt die belegten Blöcke samt Inhalt zusammen. Aus zwei kleinen Lücken wird eine große, jetzt passt
 text der Block.
 befehl clear
@@ -1046,11 +1046,12 @@ befehl f=$!
 befehl memmap
 
 schritt First, Best und Worst Fit
-notiz First Fit nimmt die erste passende Lücke, Best Fit die kleinste passende und Worst Fit die größte.
-notiz Best Fit hinterlässt oft winzige Reste. Worst Fit will möglichst große Reste behalten, die später noch etwas aufnehmen.
-notiz Der Test füllt 32 KB, gibt drei Blöcke frei und stellt dann fünf Anfragen. Vor den Anfragen gibt es Lücken zu 2, 1, 5 und 5 KB.
-notiz Best Fit legt 1 und 2 KB genau in die kleinen Lücken und behält die großen für 4 und 5 KB. Nur die 3 KB scheitern.
-notiz First und Worst Fit verbrauchen die großen Lücken für kleinere Anfragen, darum scheitern die 5 KB. Aber für jede Strategie gibt es eine Folge, bei der sie schlechter abschneidet.
+notiz Bisher gab es immer nur eine passende Lücke. Was, wenn mehrere groß genug sind?
+notiz First Fit nimmt die erste Lücke, die passt, Best Fit die kleinste und Worst Fit die größte.
+notiz Best Fit lässt oft winzige Reste übrig, die keiner mehr braucht. Worst Fit will genau das vermeiden und lässt große Reste.
+notiz fragtest gibt allen drei dieselbe Aufgabe: Der Speicher wird gefüllt, drei Blöcke werden freigegeben, und dann kommen dieselben fünf Anfragen, das steht oben im Terminal.
+notiz Best Fit legt die 1 und 2 KB genau in die kleinen Lücken und hat die großen noch für 4 und 5 KB. First und Worst Fit verbrauchen die großen Lücken zu früh, bei ihnen scheitern die 5 KB.
+notiz Hier gewinnt Best Fit. Aber mit einer anderen Folge von Anfragen kann letztendlich jede Strategie verlieren.
 text fragtest lässt alle drei Strategien dieselbe Folge von Anfragen abarbeiten. Hier gewinnt Best Fit, aber keine
 text Strategie ist immer die beste. Danach geben wir alle Blöcke wieder frei.
 befehl clear
@@ -1061,33 +1062,33 @@ befehl mfree $e
 befehl mfree $f
 
 schritt Speicherschutz
-notiz Speicherschutz heißt: Ein Prozess greift nur auf seine eigenen Seiten zu, und nur so, wie deren Rechte es erlauben. In echter Hardware prüft das die MMU bei jedem Zugriff.
-notiz Jede Seite hat drei Rechte: lesen, schreiben und ausführen. Jeder Zugriff wird zuerst übersetzt, dabei prüfen wir erst die Zuordnung und dann die Rechte.
-notiz A schreibt 42 an Adresse 7, B liest an derselben Adresse 0. Jeder landet in seinem eigenen Rahmen, und jeder neue Rahmen wird mit Nullen gefüllt.
-notiz Drei Zugriffe werden abgelehnt: ein Page Fault von B, A schreibt auf seine schreibgeschützte Seite, und B schreibt in gemeinsamen Speicher, den er nur lesen darf.
-notiz Jeder Verstoß kommt ins Protokoll und als Mitteilung auf den Bildschirm. Beendet wird nur der betroffene Prozess, das System läuft weiter.
+notiz Bis jetzt ging es darum, wo Speicher hinkommt. Jetzt geht es darum, wer darauf zugreifen darf.
+notiz Jede Seite hat drei Rechte: lesen, schreiben und ausführen. Vor jedem Zugriff wird geprüft, ob die Seite dem Prozess gehört und ob die Rechte passen. In echter Hardware macht das die MMU.
+notiz memdemo startet zwei Prozesse, A und B. A schreibt 42 in seine Seite 0. B liest an derselben Adresse, findet aber nur eine 0, denn jeder hat seine eigene Seitentabelle und landet in seinem eigenen Rahmen.
+notiz Dann liest B eine Seite, die er gar nicht hat: Page Fault. Und A stellt seine Seite auf nur lesen und schreibt trotzdem hinein: Schutzverletzung.
+notiz Danach teilt A seine Seite mit B. Gemeinsamer Speicher heißt bei uns: Zwei Seitentabellen zeigen auf denselben Rahmen, jede mit eigenen Rechten. Es wird nichts kopiert, deshalb sieht B sofort, was A schreibt.
+notiz Für A ist der Rahmen beschreibbar, für B nur lesbar. Schreibt B trotzdem hinein, wird das abgelehnt und B beendet. Das System läuft weiter.
+notiz Gibt A die Seite später frei, geht der Rahmen an B über. Frei wird er erst, wenn ihn niemand mehr benutzt.
 text Jede Seite hat Rechte wie bei Unix. Jeder Zugriff wird vorher geprüft: fremder Speicher und Schreiben auf eine
 text schreibgeschützte Seite werden abgelehnt, der Prozess endet.
 befehl clear
 befehl memdemo
 
 schritt Protokoll der Verstöße
-notiz Im Protokoll stehen die drei Verstöße von eben, mit Prozess und Seite. Der Page Fault von translate fehlt, denn translate schaut nur nach und greift nicht zu.
-notiz Gemeinsamer Speicher ist die schnellste Form der Interprozesskommunikation. Nichts wird kopiert, dafür müssen sich die Prozesse selbst abstimmen, etwa mit Sperren.
-notiz A hat seine Seite 0 bei B als Seite 1 eingeblendet. Dasselbe Byte heißt bei A Adresse 7 und bei B Adresse 4103. Schreibt A 43, liest B sofort 43.
-notiz Jeder Eintrag hat eigene Rechte. Derselbe Rahmen ist für A beschreibbar und für B nur lesbar, deshalb wurde der Schreibversuch von B abgelehnt.
-notiz Gibt der Besitzer eine geteilte Seite frei, geht der Rahmen an den anderen Prozess über. Frei wird er erst, wenn ihn kein Prozess mehr eingeblendet hat.
+notiz Alle abgelehnten Zugriffe landen im Protokoll.
+notiz memlog zeigt genau die drei roten Zeilen aus memdemo, jeweils mit Prozess und Seite: den Page Fault von B, den Schreibversuch von A auf seine schreibgeschützte Seite und den Schreibversuch von B in den gemeinsamen Speicher.
+notiz Der Page Fault von translate aus dem Speicher-Schritt fehlt, weil translate nur nachschaut und nicht zugreift.
 text memlog listet jeden abgelehnten Zugriff. Gemeinsamer Speicher heißt: zwei Seitentabellen zeigen auf denselben
 text Rahmen, jede mit eigenen Rechten.
 befehl clear
 befehl memlog
 
 schritt Automatische Prüfung
-notiz Continuous Integration heißt: Jede Änderung wird automatisch gebaut und getestet, bevor sie in den gemeinsamen Stand kommt. Fehler fallen so schon im Pull Request auf.
-notiz Bei uns läuft das bei jedem Pull Request und jedem Push auf development, auf einem eigenen Runner mit Linux.
-notiz Der erste Teil ist unser Selbsttest. Er fährt das System ohne VM mit einer leeren Platte hoch, spielt eine Sitzung durch und bricht beim ersten Fehler ab.
-notiz Das geht, weil nur zwei Dateien COSMOS kennen. Alles andere ist normales C#, für die Hardware setzt der Selbsttest Attrappen ein, wie bei einer Abstraktionsschicht.
-notiz Der zweite Teil ist der echte Bau mit COSMOS. Gestartet wird dabei nicht, ob die Hardware mitspielt, zeigt nur der Test in der VM. Damit gebe ich an Finn ab.
+notiz Zum Schluss etwas, das man im System nicht sieht, das aber dem ganzen Team hilft.
+notiz Jeder Pull Request wird automatisch gebaut und getestet, bevor er in den gemeinsamen Stand kommt. Das nennt man Continuous Integration.
+notiz Erst läuft unser Selbsttest. Er fährt das System ohne VM hoch und spielt eine ganze Sitzung durch. Das geht, weil nur zwei Dateien COSMOS kennen, für die Hardware setzt der Test Attrappen ein.
+notiz Dann kommt der echte Bau mit COSMOS. Klappt beides, bekommt der Pull Request einen grünen Haken. Schlägt etwas fehl, wird er rot, und dann wird nicht gemergt.
+notiz Ob die Hardware mitspielt, zeigt nur der Test in der VM. Damit gebe ich an Finn ab.
 text Jeder Pull Request bekommt automatisch einen grünen oder roten Haken: der Selbsttest ohne VM und der echte
 text COSMOS-Bau. Rot heißt: nicht mergen.
 befehl clear
